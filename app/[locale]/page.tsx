@@ -2,6 +2,7 @@ import { Link } from "@/i18n/navigation";
 import NextLink from "next/link";
 import { getT } from "@/lib/i18n";
 import { SiteHeader } from "@/components/site-header";
+import { LandingTilt } from "@/components/landing-tilt";
 import { Wave } from "@/components/wave";
 import { LogoGlyph } from "@/components/logo";
 import { setRequestLocale } from "next-intl/server";
@@ -33,6 +34,7 @@ export default async function Home({ params }: { params: Promise<{ locale: "ru" 
   return (
     <div className="landing-shell">
       <SiteHeader />
+      <LandingTilt />
       <main>
         <section className="landing-hero">
           <div className="landing-hero-grid" aria-hidden="true" />
@@ -48,7 +50,8 @@ export default async function Home({ params }: { params: Promise<{ locale: "ru" 
               <div className="hero-trust"><span className="hero-trust-check"><Check /></span><span>{copy.trust}</span></div>
             </div>
 
-            <div id="example" className="hero-product-stage mx-auto w-full max-w-[640px]" role="img" aria-label={l.demoLabel}>
+            <div id="example" className="hero-product-stage mx-auto w-full max-w-[640px]" role="img" aria-label={l.demoLabel} data-tilt="14">
+              {["Studio%20microphone/3D/studio_microphone", "Check%20mark%20button/3D/check_mark_button", "Spiral%20calendar/3D/spiral_calendar"].map((name) => <img key={name} className="hero-float" src={`https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/assets/${name}_3d.png`} width={96} height={96} alt="" />)}
               <div className="result-card" aria-hidden="true">
                 <div className="result-topline"><div className="result-brand"><span className="result-mark"><LogoGlyph /></span><span>MoleSkill</span></div><span className="result-status"><i />{copy.transcriptLabel}</span></div>
                 <div className="result-meeting"><div><span className="result-kicker">{copy.minutes}</span><h2>{l.demoLabel}</h2></div><span className="result-duration">32:08</span></div>
@@ -65,7 +68,7 @@ export default async function Home({ params }: { params: Promise<{ locale: "ru" 
 
         <section id="why" className="section-wrap">
           <div className="section-heading"><h2>{copy.whyTitle}</h2><p>{copy.whySub}</p></div>
-          <div className="benefit-grid">{features.map((feature, i) => <article className="benefit-card" key={feature.title}><span className="benefit-icon">{FEATURE_ICONS[i]}</span><h3>{feature.title}</h3><p>{feature.body}</p></article>)}</div>
+          <div className="benefit-grid">{features.map((feature, i) => <article className="benefit-card" data-tilt="12" key={feature.title}><span className="benefit-icon">{FEATURE_ICONS[i]}</span><h3>{feature.title}</h3><p>{feature.body}</p></article>)}</div>
         </section>
 
         <section id="how" className="landing-process">

@@ -1844,3 +1844,65 @@ body { background: var(--bg); color: var(--fg); text-rendering: optimizeLegibili
    Primitives. Everything lives in the components layer so Tailwind
    utilities in the markup (h-10, w-auto, ...) can still override it.
    ------------------------------------------------------------------ */
+
+/* Player and card layout: every block gets its own row */
+.meeting-audio > .custom-audio-player { flex:1; width:100%; min-width:0; grid-template-columns:46px auto minmax(0,1fr) auto auto auto; }
+.public-meeting-shell .custom-audio-player { grid-template-columns:46px auto minmax(0,1fr) auto auto auto; }
+.audio-skip { display:flex; }
+.audio-skip button { min-width:40px; min-height:40px; border-radius:10px; color:var(--accent); font-size:12px; font-weight:700; }
+.audio-skip button:hover { background:rgba(81,53,214,.1); }
+@media (min-width:640px) {
+  .dashboard-meeting-card[data-expanded="true"] .meeting-audio,.dashboard-meeting-card[data-expanded="true"] .meeting-audio-missing { grid-column:2 / 4; grid-row:5; }
+  .dashboard-meeting-card[data-expanded="true"] .meeting-card-tasks,.dashboard-meeting-card[data-expanded="true"] > .meeting-empty-note { grid-column:2 / 4; grid-row:6; border-left:0; padding-left:0; }
+  .dashboard-meeting-card[data-expanded="true"] .meeting-transcript { grid-row:7; }
+  .dashboard-meeting-card[data-expanded="true"] .meeting-card-footer { grid-row:8; }
+}
+@media (max-width:639px) { .meeting-audio > .custom-audio-player,.public-meeting-shell .custom-audio-player { grid-template-columns:46px minmax(0,1fr) auto; } .audio-skip { display:none; } }
+
+/* Landing 3D */
+.hero-product-stage { perspective:1100px; }
+.hero-product-stage .result-card { transform-style:preserve-3d; transform:rotateX(var(--rx,4deg)) rotateY(var(--ry,-9deg)); transition:transform .18s ease-out; box-shadow:0 2px 0 #d9d3fb,0 8px 0 -2px #c6bdf7,0 50px 80px -30px rgba(52,30,160,.45); }
+.hero-product-stage .result-card:hover { transform:rotateX(var(--rx,4deg)) rotateY(var(--ry,-9deg)); }
+.result-card > * { transform:translateZ(22px); }
+.result-card .audio-strip,.result-card .result-decision { transform:translateZ(48px); }
+.hero-float { position:absolute; z-index:3; width:clamp(56px,7vw,96px); height:auto; pointer-events:none; filter:drop-shadow(0 18px 16px rgba(52,30,160,.3)); animation:hero-float 6s ease-in-out infinite alternate; }
+.hero-float:nth-of-type(1) { top:-34px; left:-26px; }
+.hero-float:nth-of-type(2) { right:-22px; top:38%; animation-delay:-2s; }
+.hero-float:nth-of-type(3) { bottom:-58px; left:-18px; animation-delay:-4s; }
+@keyframes hero-float { from { translate:0 -8px; rotate:-7deg; } to { translate:0 10px; rotate:7deg; } }
+.landing-shell .benefit-card { transform:perspective(800px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg)); transition:transform .18s ease-out,box-shadow .2s; }
+.landing-shell .benefit-icon { box-shadow:0 5px 0 rgba(81,53,214,.22); }
+.landing-hero-grid { opacity:.45; transform:perspective(500px) rotateX(58deg) scale(1.6); transform-origin:50% 100%; mask-image:linear-gradient(transparent 25%,#000); }
+@media (max-width:767px) { .hero-product-stage .result-card { transform:none; } .hero-float { width:52px; } .hero-float:nth-of-type(1) { left:0; } .hero-float:nth-of-type(2) { right:0; } }
+@media (prefers-reduced-motion:reduce) { .hero-float { animation:none; } }
+
+/* 3D depth for every page */
+.dashboard-shell :is(.app-card,.app-panel,.task-list-card,.answer-card,.ask-composer,.cal-board,.cal-panel,.new-meeting-section),.auth-card { border-radius:24px; box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 2px 0 #ddd8fa,0 6px 0 -2px #cfc8f5,0 24px 44px -24px rgba(52,30,160,.3); }
+.dashboard-shell :is(.overview-card,.task-stat-grid > *,.dashboard-meeting-card:not([data-expanded])) { transition:translate .18s,box-shadow .18s; box-shadow:0 2px 0 #ddd8fa,0 5px 0 -2px #cfc8f5,0 18px 32px -20px rgba(52,30,160,.3); }
+.dashboard-shell :is(.overview-card,.task-stat-grid > *,.dashboard-meeting-card:not([data-expanded])):hover { translate:0 -4px; box-shadow:0 4px 0 #ddd8fa,0 9px 0 -2px #cfc8f5,0 30px 40px -22px rgba(52,30,160,.38); }
+:is(.dashboard-shell,.auth-page,.custom-auth) :is(.btn-primary,.new-meeting-jump) { box-shadow:0 4px 0 #37239a,0 12px 20px -8px rgba(81,53,214,.55); transition:translate .1s,box-shadow .1s; }
+:is(.dashboard-shell,.auth-page,.custom-auth) :is(.btn-primary,.new-meeting-jump):active { translate:0 3px; box-shadow:0 1px 0 #37239a; }
+.dashboard-shell .ai-orb { box-shadow:inset 0 8px 14px rgba(255,255,255,.35),inset 0 -12px 18px rgba(30,10,120,.45),0 10px 0 -3px #37239a,0 30px 40px -12px rgba(81,53,214,.55); }
+.dashboard-shell .cal-day { transition:translate .15s,box-shadow .15s; }
+.dashboard-shell .cal-day:hover { position:relative; z-index:2; translate:0 -3px; box-shadow:0 14px 24px -12px rgba(52,30,160,.35); }
+.dashboard-shell .page-title { text-shadow:0 2px 0 #d9d3fb; }
+.dark .dashboard-shell :is(.app-card,.app-panel,.task-list-card,.answer-card,.ask-composer,.cal-board,.cal-panel,.new-meeting-section,.overview-card,.task-stat-grid > *),.dark .auth-card { box-shadow:0 3px 0 #0d0b1f,0 22px 36px -22px #000; }
+.dark .dashboard-shell .page-title { text-shadow:0 2px 0 #171331; }
+@media (prefers-reduced-motion:reduce) { .dashboard-shell * { translate:none !important; transition:none !important; } }
+
+/* Page polish */
+.dashboard-sidebar .nav-link-active > span:last-child { background:none; }
+.dashboard-shell .dashboard-content::after { position:fixed; right:28px; bottom:20px; z-index:0; width:150px; height:150px; background:var(--page-art) center/contain no-repeat; content:""; pointer-events:none; filter:drop-shadow(0 22px 20px rgba(52,30,160,.3)); animation:page-art 5s ease-in-out infinite alternate; }
+.dashboard-content:has(.task-stat-grid) { --page-art:url("https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/assets/Check%20mark%20button/3D/check_mark_button_3d.png"); }
+.dashboard-content:has(.ai-orb) { --page-art:url("https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/assets/Studio%20microphone/3D/studio_microphone_3d.png"); }
+.dashboard-content:has(.ask-composer) { --page-art:url("https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/assets/Sparkles/3D/sparkles_3d.png"); }
+.dashboard-content:has(.ws-grid) { --page-art:url("https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/assets/Card%20index%20dividers/3D/card_index_dividers_3d.png"); }
+@keyframes page-art { from { translate:0 -8px; rotate:-6deg; } to { translate:0 8px; rotate:6deg; } }
+.dashboard-shell .ws-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr)); max-width:none; align-items:start; }
+.auth-page { max-width:none; background:radial-gradient(circle at 18% 20%,rgba(132,108,240,.22),transparent 40%),radial-gradient(circle at 85% 80%,rgba(81,53,214,.16),transparent 45%); perspective:1200px; }
+.auth-page .auth-stage { max-width:64rem; background:transparent; box-shadow:none; border:0; }
+.auth-page .auth-form-column { background:transparent; }
+.auth-page .auth-card { animation:auth-in .6s ease-out both; }
+@keyframes auth-in { from { opacity:0; transform:rotateX(14deg) translateY(24px); } }
+@media (max-width:1100px) { .dashboard-shell .dashboard-content::after { display:none; } }
+@media (prefers-reduced-motion:reduce) { .dashboard-shell .dashboard-content::after,.auth-page .auth-card { animation:none; } }

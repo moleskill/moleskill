@@ -1,3 +1,4 @@
+import { Shortcuts } from "@/components/shortcuts";
 import { requireContext } from "@/lib/context";
 import Link from "next/link";
 import { getT } from "@/lib/i18n";
@@ -21,7 +22,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
     ? (lang === "ru" ? `Записи видны только участникам «${ctx.workspace.name}»` : `Recordings are visible only to members of “${ctx.workspace.name}”`)
     : (lang === "ru" ? "Ваши записи доступны только вам" : "Your recordings are private to you");
   return (
-    <ToastProvider><div className="dashboard-shell min-h-dvh" data-app-locale={lang}><DismissMenus />
+    <ToastProvider><div className="dashboard-shell min-h-dvh" data-app-locale={lang}>
+      <Shortcuts /><DismissMenus />
       <TzCookie />
       <div className="dashboard-frame">
         <aside className="dashboard-sidebar">
