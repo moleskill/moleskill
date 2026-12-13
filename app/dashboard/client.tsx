@@ -6,6 +6,8 @@ import { retryMeeting, saveTask, toggleTask } from "@/app/actions/meetings";
 import { downloadText, seekAndPlay } from "@/lib/audio-client";
 import { parseTranscript, toSrt } from "@/lib/transcript";
 import { formatDate } from "@/lib/format-date";
+import { useToast } from "@/components/ui/toast";
+import { Checkbox, Input } from "@/components/ui/app-components";
 import { speakerNumber } from "@/lib/speakers";
 import { suggestMonthYear, YEAR_MAX, YEAR_MIN } from "@/lib/task-dates";
 import type { TaskDto } from "@/lib/task-dto";
@@ -21,12 +23,16 @@ export function Poll({ active }: { active: boolean }) {
     if (!active) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
+    let previous = "";
     const check = async () => {
       if (document.visibilityState === "visible") {
         try {
           const response = await fetch("/api/meetings/status", { cache: "no-store" });
           if (response.ok) {
-            const data = await response.json() as { processing?: number };
+            const data = await response.json() as { processing?: number; meetings?: { id: string; processingStage: string | null }[] };
+            const stageSnapshot = JSON.stringify(data.meetings ?? []);
+            if (previous && stageSnapshot !== previous) router.refresh();
+            previous = stageSnapshot;
             if (typeof data.processing === "number" && data.processing === 0) {
               router.refresh();
               if (!stopped) timer = setTimeout(check, 15000);
@@ -47,11 +53,13 @@ type Patch = Record<string, string | number | null>;
 type SaveFn = (patch: Patch) => Promise<string | null>;
 
 /** A task row: tick it off, edit it, and confirm a deadline that the recording left ambiguous. */
-export function TaskItem({ task, locale, labels, context, contextHref, overdue, readOnly = false, id, displayTitle, displayOwner, relativeDue }: { task: TaskDto; locale: string; labels: TaskLabels; context?: string; contextHref?: string; overdue?: boolean; readOnly?: boolean; id?: string; displayTitle?: string; displayOwner?: string | null; relativeDue?: string }) {
+export function TaskItem({ task, locale, labels, context, contextHref, overdue, today, readOnly = false, id, displayTitle, displayOwner, relativeDue }: { task: TaskDto; locale: string; labels: TaskLabels; context?: string; contextHref?: string; overdue?: boolean; today?: string; readOnly?: boolean; id?: string; displayTitle?: string; displayOwner?: string | null; relativeDue?: string }) {
   const [current, setCurrent] = useState(task);
   const [seen, setSeen] = useState(task.updatedAt);
   const [mode, setMode] = useState<"view" | "edit" | "review">("view");
   const [note, setNote] = useState("");
+  const toast = useToast();
+  const togglePending = useRef(false);
   const [, start] = useTransition();
   const inputId = useId();
   // Follow the server version when it changes (after a refresh), without an effect.
@@ -67,10 +75,28 @@ export function TaskItem({ task, locale, labels, context, contextHref, overdue, 
   }
 
   function toggle() {
+    if (togglePending.current) return;
     const next = !current.done;
+    const previous = current.done;
+    togglePending.current = true;
     setCurrent({ ...current, done: next });
     start(async () => {
-      try { apply(await toggleTask(current.id, next)); } catch { setCurrent((c) => ({ ...c, done: !next })); }
+      try {
+        const result = await toggleTask(current.id, next);
+        const error = apply(result);
+        if (error) throw new Error(error);
+        if (next) toast({ message: labels.completedNotice, actionLabel: labels.undo, action: () => {
+          if (togglePending.current) return;
+          togglePending.current = true;
+          setCurrent((task) => ({ ...task, done: previous }));
+          start(async () => {
+            try { const undoResult = await toggleTask(current.id, previous); const undoError = apply(undoResult); if (undoError) throw new Error(undoError); }
+            catch { setCurrent((task) => ({ ...task, done: next })); toast({ message: labels.saveError }); }
+            finally { togglePending.current = false; }
+          });
+        } });
+      } catch { setCurrent((c) => ({ ...c, done: previous })); toast({ message: labels.saveError }); }
+      finally { togglePending.current = false; }
     });
   }
 
@@ -85,7 +111,7 @@ export function TaskItem({ task, locale, labels, context, contextHref, overdue, 
   };
 
   const due = current.dueDate
-    ? <span>{fmt(current.dueDate)}</span>
+    ? <span className={overdue && !current.done ? "text-danger" : today && current.dueDate.slice(0, 10) === today && !current.done ? "text-warn" : ""}>{fmt(current.dueDate)}</span>
     : current.dueNeedsReview && !current.done
       ? readOnly ? <span className="text-warn">{labels.unclear}</span> : <button type="button" onClick={() => setMode("review")} className="font-medium text-warn underline decoration-dotted underline-offset-2 hover:text-fg">{labels.unclear}. {labels.clarify}</button>
       : <span>{labels.noDue}</span>;
@@ -93,7 +119,7 @@ export function TaskItem({ task, locale, labels, context, contextHref, overdue, 
   return (
     <li id={id} className="py-2.5">
       <div className="flex items-start gap-3">
-        <input id={inputId} type="checkbox" checked={current.done} onChange={toggle} disabled={readOnly} className="mt-1 size-4 shrink-0 cursor-pointer accent-(--accent) disabled:cursor-default disabled:opacity-60" />
+        <Checkbox id={inputId} checked={current.done} onChange={toggle} disabled={readOnly} className="mt-1 size-4 shrink-0 cursor-pointer accent-(--accent) disabled:cursor-default disabled:opacity-60" />
         <div className="min-w-0 flex-1">
           <label htmlFor={inputId} className={`${readOnly ? "" : "cursor-pointer"} ${current.done ? "text-muted line-through" : ""}`}>{displayTitle ?? current.title}</label>
           <div className={`mt-0.5 flex flex-wrap items-center gap-x-1.5 text-sm ${overdue && !current.done ? "text-danger" : "text-muted"}`}>
@@ -114,8 +140,8 @@ function FormShell({ children, onSubmit, pending, labels, onCancel, error, canSa
   children: ReactNode; onSubmit: () => void; pending: boolean; labels: TaskLabels; onCancel: () => void; error: string; canSave?: boolean;
 }) {
   return (
-    <form onSubmit={(e) => { e.preventDefault(); onSubmit(); }} className="mt-3 ml-7 space-y-3 rounded-xl border border-line bg-surface-2/60 p-3 sm:p-4">
-      {children}
+    <form onSubmit={(e) => { e.preventDefault(); if (!pending) onSubmit(); }} onKeyDown={(e) => { if (e.key === "Escape" && !pending) { e.preventDefault(); onCancel(); } }} className="mt-3 ml-7 space-y-3 rounded-xl border border-line bg-surface-2/60 p-3 sm:p-4">
+      <fieldset disabled={pending} className="contents">{children}</fieldset>
       {error && <p className="text-sm text-danger" role="alert">{error}</p>}
       <div className="flex gap-2">
         <button type="submit" disabled={pending || !canSave} className="btn btn-primary h-9 px-4 text-sm">{pending ? labels.saving : labels.save}</button>
@@ -147,10 +173,10 @@ function TaskEditForm({ task, labels, onSave, onCancel }: { task: TaskDto; label
 
   return (
     <FormShell onSubmit={submit} pending={pending} labels={labels} onCancel={onCancel} error={error} canSave={!!title.trim()}>
-      <Field label={labels.titleLabel}><input className="input h-9 text-sm" value={title} maxLength={500} onChange={(e) => setTitle(e.target.value)} autoFocus /></Field>
+      <Field label={labels.titleLabel}><Input className="h-9 text-sm" value={title} maxLength={500} onChange={(e) => setTitle(e.target.value)} autoFocus /></Field>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label={labels.ownerLabel}><input className="input h-9 text-sm" value={owner} maxLength={120} onChange={(e) => setOwner(e.target.value)} /></Field>
-        <Field label={labels.dueLabel}><input type="date" className="input h-9 text-sm" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+        <Field label={labels.ownerLabel}><Input className="h-9 text-sm" value={owner} maxLength={120} onChange={(e) => setOwner(e.target.value)} /></Field>
+        <Field label={labels.dueLabel}><Input type="date" className="h-9 text-sm" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
       </div>
     </FormShell>
   );

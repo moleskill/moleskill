@@ -34,6 +34,7 @@ export function AssistantClient({ t, lang, hasMeetings, canAsk }: Props) {
   const [notice, setNotice] = useState("");
   const [text, setText] = useState("");
   const [voiceOn, setVoiceOn] = useState(true);
+  const [copiedId, setCopiedId] = useState<number | null>(null);
   const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
 
   const nextId = useRef(0);
@@ -220,7 +221,7 @@ export function AssistantClient({ t, lang, hasMeetings, canAsk }: Props) {
         {notice && <p className="custom-auth-error ai-notice" role="alert">{notice}</p>}
 
         <form onSubmit={onSubmit} className="ai-form">
-          <input className="input min-w-0 flex-1" value={text} onChange={(event) => setText(event.target.value)} placeholder={t.aiTypePh} aria-label={t.aiTypePh} maxLength={500} disabled={!canAsk || phase !== "idle"} />
+          <textarea rows={1} className="input min-w-0 flex-1" value={text} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} placeholder={t.aiTypePh} aria-label={t.aiTypePh} maxLength={500} disabled={!canAsk || phase !== "idle"} />
           <button className="btn btn-primary shrink-0" disabled={!canAsk || phase !== "idle" || !text.trim()}>{t.aiSend}</button>
           <button type="button" className="btn btn-ghost ai-voice-toggle" onClick={toggleVoice} aria-pressed={voiceOn} aria-label={voiceOn ? t.aiVoiceOff : t.aiVoiceOn} title={voiceOn ? t.aiVoiceOff : t.aiVoiceOn}><SpeakerIcon off={!voiceOn} /></button>
         </form>
@@ -239,6 +240,7 @@ export function AssistantClient({ t, lang, hasMeetings, canAsk }: Props) {
       <div className="mt-6 space-y-4">
         {turns.map((turn) => (
           <article key={turn.id} className="answer-card card p-5 sm:p-6">
+            <button type="button" className="answer-copy" aria-label={copiedId === turn.id ? t.aiCopied : t.aiCopy} title={copiedId === turn.id ? t.aiCopied : t.aiCopy} onClick={() => { void navigator.clipboard.writeText(turn.a).then(() => { setCopiedId(turn.id); window.setTimeout(() => setCopiedId((id) => id === turn.id ? null : id), 1800); }).catch(() => undefined); }}>{copiedId === turn.id ? t.aiCopied : t.aiCopy}</button>
             <p className="text-sm font-medium text-muted">{turn.q}</p>
             <p className="mt-2 whitespace-pre-wrap leading-7">{turn.a}</p>
             {turn.tasks.length > 0 && (

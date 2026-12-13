@@ -16,6 +16,7 @@ const copy = {
     forgot: "Забыли пароль?", resetTitle: "Восстановление пароля", back: "Назад ко входу", wait: "Подождите…", or: "или",
     google: "Продолжить с Google", welcome: "С возвращением", create: "Создайте аккаунт", hint: "Продолжите работу в своём пространстве MoleSkill.",
     passwordHint: "Не меньше 8 символов.", loading: "Загрузка",
+    showPassword: "Показать пароль", hidePassword: "Скрыть пароль",
     errors: {
       invalid_email: "Введите корректный адрес электронной почты.", password_short: "Пароль должен быть не короче 8 символов.",
       password_long: "Пароль слишком длинный (максимум 128 символов).", password_weak: "Выберите пароль посложнее.",
@@ -35,6 +36,7 @@ const copy = {
     forgot: "Forgot password?", resetTitle: "Reset your password", back: "Back to sign in", wait: "Please wait…", or: "or",
     google: "Continue with Google", welcome: "Welcome back", create: "Create your account", hint: "Continue to your MoleSkill workspace.",
     passwordHint: "At least 8 characters.", loading: "Loading",
+    showPassword: "Show password", hidePassword: "Hide password",
     errors: {
       invalid_email: "Enter a valid email address.", password_short: "The password must be at least 8 characters.",
       password_long: "The password is too long (128 characters at most).", password_weak: "Choose a stronger password.",
@@ -74,6 +76,7 @@ export function CustomAuthForm({ mode, lang, termsText, termsUrl, googleEnabled 
   const [stage, setStage] = useState<Stage>("credentials");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [passwordVisible, setPasswordVisible] = useState(false);
   const [code, setCode] = useState("");
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -141,7 +144,7 @@ export function CustomAuthForm({ mode, lang, termsText, termsUrl, googleEnabled 
       <form className="custom-auth-form" onSubmit={submit}>
         {showEmail && <label className="custom-auth-field"><span>{text.email}</span><input className="input" type="email" name="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>}
         {verification && <label className="custom-auth-field"><span>{text.code}</span><input className="input" type="text" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 \-]*" maxLength={9} required autoFocus value={code} onChange={(event) => setCode(event.target.value)} /></label>}
-        {showPassword && <label className="custom-auth-field"><span>{stage === "forgot-reset" ? text.newPassword : text.password}</span><input className="input" type="password" name="password" autoComplete={stage === "credentials" && mode === "login" ? "current-password" : "new-password"} required minLength={stage === "credentials" && mode === "login" ? undefined : 8} maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} />{(mode === "register" || stage === "forgot-reset") && <small className="text-xs text-muted">{text.passwordHint}</small>}</label>}
+        {showPassword && <label className="custom-auth-field"><span>{stage === "forgot-reset" ? text.newPassword : text.password}</span><span className="auth-password-wrap"><input className="input" type={passwordVisible ? "text" : "password"} name="password" autoComplete={stage === "credentials" && mode === "login" ? "current-password" : "new-password"} required minLength={stage === "credentials" && mode === "login" ? undefined : 8} maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} /><button type="button" className="auth-password-toggle" aria-label={passwordVisible ? text.hidePassword : text.showPassword} title={passwordVisible ? text.hidePassword : text.showPassword} onClick={() => setPasswordVisible((value) => !value)}>{passwordVisible ? "◉" : "◎"}</button></span>{(mode === "register" || stage === "forgot-reset") && <small className="text-xs text-muted">{text.passwordHint}</small>}</label>}
         {mode === "register" && stage === "credentials" && <label className="custom-auth-terms"><input type="checkbox" checked={accepted} onChange={(event) => setAccepted(event.target.checked)} /><span>{termsText}<a href={termsUrl}>{text.terms}</a></span></label>}
         {error && <p className="custom-auth-error" role="alert">{error}</p>}
         <button className="btn btn-primary custom-auth-submit" type="submit" disabled={busy}>{submitLabel}</button>

@@ -1,4 +1,10 @@
 import Link from "next/link";
+import { ThemeToggle } from "@/components/theme-toggle";
+import { fluentEmoji } from "@/lib/fluent-emoji";
+import { RecordingSearch } from "./recording-search";
+import { MobileMenuToggle } from "./mobile-menu-toggle";
+import { FilterSubmit } from "./filter-submit";
+import { PageHeader } from "@/components/ui/app-components";
 import { prisma } from "@/lib/prisma";
 import { requireContext } from "@/lib/context";
 import { can } from "@/lib/permissions";
@@ -10,14 +16,15 @@ import { taskLabels } from "@/lib/task-labels";
 import { getToday, getUserTz } from "@/lib/today";
 import { formatDate } from "@/lib/format-date";
 import { intlLocale } from "@/lib/locale";
-import { dateKeyInTimeZone, monthRangeInTimeZone } from "@/lib/timezone";
+import { dateKeyInTimeZone, monthRangeInTimeZone, startOfDayInTimeZone } from "@/lib/timezone";
 import { displayTitle } from "@/lib/display-title";
 import { prioritizeDashboardActions, taskRelativeDateLabel } from "@/lib/dashboard-actions";
 import { transcriptSpeakerCodes } from "@/lib/meeting-detail";
+import { applySpeakerNames } from "@/lib/speaker-text";
 import { MeetingList } from "./meeting-list";
 import { Poll, TaskItem } from "./client";
 
-type PageProps = { searchParams: Promise<{ q?: string; fav?: string; tag?: string }> };
+type PageProps = { searchParams: Promise<{ q?: string; fav?: string; tag?: string; period?: string; status?: string; view?: string }> };
 type Status = "DONE" | "PROCESSING" | "ERROR";
 
 const ERROR_KEYS: Record<string, string> = {
@@ -53,27 +60,46 @@ export default async function Meetings({ searchParams }: PageProps) {
   const query = (params.q ?? "").trim().slice(0, 120);
   const favoriteOnly = params.fav === "1";
   const selectedTag = (params.tag ?? "").trim().slice(0, 32);
-  const hasFilters = !!(query || favoriteOnly || selectedTag);
+  const period = params.period === "week" || params.period === "month" ? params.period : "all";
+  const selectedStatus = params.status === "ERROR" || params.status === "PROCESSING" ? params.status : params.status === "DONE" ? "DONE" : "";
+  const view = params.view === "grid" ? "grid" : "list";
+  const hasFilters = !!(query || favoriteOnly || selectedTag || period !== "all" || selectedStatus);
   const today = await getToday();
+  const timeZone = await getUserTz();
+  const todayDate = new Date(`${today}T00:00:00.000Z`);
+  const weekDate = new Date(todayDate);
+  weekDate.setUTCDate(weekDate.getUTCDate() - ((weekDate.getUTCDay() + 6) % 7));
+  const monthRangeForFilter = period === "month" ? monthRangeInTimeZone(today.slice(0, 7), timeZone) : null;
+  const nextWeek = new Date(weekDate);
+  nextWeek.setUTCDate(nextWeek.getUTCDate() + 7);
+  const periodRange = period === "week"
+    ? { start: startOfDayInTimeZone(weekDate.toISOString().slice(0, 10), timeZone), end: startOfDayInTimeZone(nextWeek.toISOString().slice(0, 10), timeZone) }
+    : monthRangeForFilter;
   const todayStart = new Date(`${today}T00:00:00.000Z`);
+  const meetingWhere = {
+    workspaceId: ctx.workspace.id,
+    ...(favoriteOnly ? { favorite: true } : {}),
+    ...(selectedStatus ? { status: selectedStatus as "DONE" | "ERROR" | "PROCESSING" } : {}),
+    ...(selectedTag ? { tags: { has: selectedTag } } : {}),
+    AND: [
+      ...(periodRange ? [{ OR: [{ recordedAt: { gte: periodRange.start, lt: periodRange.end } }, { recordedAt: null, createdAt: { gte: periodRange.start, lt: periodRange.end } }] }] : []),
+      ...(query ? [{ OR: [
+        { title: { contains: query, mode: "insensitive" as const } },
+        { summary: { contains: query, mode: "insensitive" as const } },
+        { transcript: { contains: query, mode: "insensitive" as const } },
+      ] }] : []),
+    ],
+  };
 
-  const [tagRows, meetings] = await Promise.all([
+  const [tagRows, meetings, foundMeetingCount] = await Promise.all([
     prisma.meeting.findMany({ where: { workspaceId: ctx.workspace.id, NOT: { tags: { isEmpty: true } } }, select: { tags: true } }),
     prisma.meeting.findMany({
-      where: {
-        workspaceId: ctx.workspace.id,
-        ...(favoriteOnly ? { favorite: true } : {}),
-        ...(selectedTag ? { tags: { has: selectedTag } } : {}),
-        ...(query ? { OR: [
-          { title: { contains: query, mode: "insensitive" as const } },
-          { summary: { contains: query, mode: "insensitive" as const } },
-          { transcript: { contains: query, mode: "insensitive" as const } },
-        ] } : {}),
-      },
+      where: meetingWhere,
       orderBy: { createdAt: "desc" },
       take: 50,
       include: { tasks: { orderBy: [{ done: "asc" }, { dueDate: "asc" }] } },
     }),
+    prisma.meeting.count({ where: meetingWhere }),
   ]);
   const allTags = [...new Set<string>(tagRows.flatMap((x: { tags: string[] }) => x.tags))].sort((a, b) => a.localeCompare(b));
   const [meetingCount, openTaskCount, overdueTaskCount, actionTasks, actionMeetings] = await Promise.all([
@@ -86,6 +112,8 @@ export default async function Meetings({ searchParams }: PageProps) {
   const audioUrls = await signAudio(meetings.filter((m) => !m.audioDeletedAt).map((m) => m.audioPath));
 
   const locale = intlLocale(lang);
+  const overduePlural = new Intl.PluralRules(locale).select(overdueTaskCount);
+  const overdueLabel = overduePlural === "zero" ? t.dashOverdueZero : overduePlural === "one" ? t.dashOverdueOne : overduePlural === "few" ? t.dashOverdueFew : t.dashOverdueMany;
   const labels = taskLabels(t);
   const canCreate = can(ctx.role, "meeting.create");
   const canEditTasks = can(ctx.role, "task.edit");
@@ -95,7 +123,6 @@ export default async function Meetings({ searchParams }: PageProps) {
     const members = await prisma.workspaceMember.findMany({ where: { workspaceId: ctx.workspace.id }, select: { userId: true, email: true } });
     for (const mem of members) if (mem.email) uploaderNames.set(mem.userId, mem.email.split("@")[0]);
   }
-  const timeZone = await getUserTz();
   const localMonth = dateKeyInTimeZone(new Date(), timeZone).slice(0, 7);
   const monthRange = monthRangeInTimeZone(localMonth, timeZone);
   const monthMeetings = monthRange ? await prisma.meeting.count({ where: { workspaceId: ctx.workspace.id, OR: [{ recordedAt: { gte: monthRange.start, lt: monthRange.end } }, { recordedAt: null, createdAt: { gte: monthRange.start, lt: monthRange.end } }] } }) : meetingCount;
@@ -109,9 +136,11 @@ export default async function Meetings({ searchParams }: PageProps) {
     const own = m.userId === ctx.user.id;
     return {
       id: m.id, seriesId: m.seriesId, title: m.title, createdAt: m.createdAt.toISOString(), recordedAt: m.recordedAt?.toISOString() ?? null, updatedAt: m.updatedAt.toISOString(),
-      status: m.view, errorCode: m.errorCode, errorMessage: errorMessage(m.errorCode, t), summary: m.summary,
+      status: m.view, errorCode: m.errorCode, errorMessage: errorMessage(m.errorCode, t), summary: m.summary ? applySpeakerNames(m.summary, m.speakerNames as Record<string, string> | null, lang) : null,
+      processingStage: m.processingStage,
       decisions: m.decisions, openQuestions: m.openQuestions, tasks: m.tasks.map(toTaskDto), tags: m.tags, favorite: m.favorite,
       transcript: m.transcript, transcriptRu: m.transcriptRu, audioUrl: audioUrls.get(m.audioPath) ?? null,
+      speakerNames: m.speakerNames as Record<string, string> | null,
       audioDeleted: !!m.audioDeletedAt, durationSec: m.durationSec, canEdit: can(ctx.role, "meeting.edit", { own }),
       canDelete: can(ctx.role, "meeting.delete", { own }), uploader: uploaderNames.get(m.userId) ?? null,
     };
@@ -130,32 +159,26 @@ export default async function Meetings({ searchParams }: PageProps) {
   const remainingActions = prioritizedActions.remainingCount;
   const relativeLabels = { overdue: t.dashRelativeOverdue, today: t.dashRelativeToday, tomorrow: t.dashRelativeTomorrow, inDays: t.dashRelativeInDays, unclear: t.dashRelativeUnclear, noDue: t.dashRelativeNoDue };
   const taskGroupTitles = { overdue: t.dashGroupOverdue, today: t.dashGroupToday, week: t.dashGroupWeek, later: t.dashGroupLater, unclear: t.dashGroupLater };
-  const hour = Number(new Intl.DateTimeFormat("en", { hour: "2-digit", hourCycle: "h23", timeZone }).format(new Date()));
-  const greeting = hour < 12 ? t.dashWelcomeMorning : hour < 18 ? t.dashWelcomeAfternoon : hour < 22 ? t.dashWelcomeEvening : t.dashWelcomeFallback;
   return (
     <>
-      <div className="dashboard-page-heading">
-        <div>
-          <p className="dashboard-greeting">{greeting}</p>
-          <h1 className="page-title">{t.dashWelcomeFallback}</h1>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {canCreate && <Link href="/dashboard/new" className="new-meeting-jump">
+      <div className="recordings-topbar"><MobileMenuToggle label={t.navLabel}/><span className="recordings-topbar-spacer"/><div><ThemeToggle label={t.theme}/><span className="header-profile-avatar" aria-hidden="true">{ctx.user.email.slice(0,1).toUpperCase()}</span></div></div>
+      <PageHeader title={t.dashWelcomeFallback} subtitle={t.dashWelcomeSubtitle} action={canCreate && <Link href="/dashboard/new" className="new-meeting-jump">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
             {t.newMeeting}
-          </Link>}
-        </div>
-      </div>
+          </Link>} />
       <div className="dashboard-overview" aria-label={lang === "ru" ? "Обзор рабочего пространства" : "Workspace overview"}>
         <div className="dashboard-stats">
           <Link href="/dashboard" className="overview-card">
+            <img src={fluentEmoji.meetings} alt="" width="56" height="56" />
             <strong>{monthMeetings}</strong><span>{t.dashMonthMeetings}</span>
           </Link>
           <Link href="/dashboard/tasks" className="overview-card">
+            <img src={fluentEmoji.tasks} alt="" width="56" height="56" />
             <strong>{openTaskCount}</strong><span>{t.dashOpenTasks}</span>
           </Link>
           <Link href="/dashboard/tasks" className="overview-card" data-alert={overdueTaskCount > 0 || undefined}>
-            <strong>{overdueTaskCount}</strong><span>{t.dashActionOverdue}</span>
+            <img src={fluentEmoji.overdue} alt="" width="56" height="56" />
+            <strong>{overdueTaskCount}</strong><span>{overdueLabel}</span>
           </Link>
         </div>
 
@@ -163,28 +186,33 @@ export default async function Meetings({ searchParams }: PageProps) {
 
       <div className="meeting-list-toolbar">
         <div>
-          <h2>{t.dashRecent}</h2>
+          <h2 className="sr-only">{t.dashRecent}</h2>
         </div>
         <form method="get" className="dashboard-filter-form">
-          <label htmlFor="meeting-search" className="sr-only">{t.dashListSearch}</label>
-          <input id="meeting-search" name="q" defaultValue={query} maxLength={120} placeholder={t.dashListSearch} className="input min-w-0 flex-1 basis-56" />
+          <select className="input w-auto" name="status" defaultValue={selectedStatus} aria-label={t.dashAllRecords}><option value="">{t.dashAllRecords}</option><option value="DONE">{t.statusDone}</option><option value="PROCESSING">{t.statusProcessing}</option><option value="ERROR">{t.statusError}</option></select>
+          <select className="input w-auto" name="period" defaultValue={period} aria-label={t.recordPeriod}><option value="all">{t.periodAll}</option><option value="week">{t.periodWeek}</option><option value="month">{t.periodMonth}</option></select>
+          <RecordingSearch value={query} placeholder={t.dashListSearch} label={t.dashListSearch} clearLabel={t.clearSearch} />
+          <input type="hidden" name="view" value={view} />
           {allTags.length > 0 && (
-            <select className="input w-auto max-w-40" name="tag" defaultValue={selectedTag} aria-label={t.dashListTags}>
-              <option value="">{t.dashListAllTags}</option>
-              {allTags.map((tag) => <option key={tag} value={tag}>{tag}</option>)}
-            </select>
+            <details className="filter-tags"><summary aria-label={t.dashListTags} title={t.dashListTags}>◆</summary><select name="tag" defaultValue={selectedTag} aria-label={t.dashListTags}><option value="">{t.dashListAllTags}</option>{allTags.map((tag) => <option key={tag} value={tag}>{tag}</option>)}</select></details>
           )}
-          <label className="flex h-10 items-center gap-2 rounded-[.625rem] border border-line-strong bg-surface px-3 text-sm shadow-[var(--shadow-xs)]">
-            <input type="checkbox" name="fav" value="1" defaultChecked={favoriteOnly} className="accent-(--accent)" />
-            {t.dashListFavorites}
+          <label className="filter-favorite" aria-label={t.dashListFavorites} title={t.dashListFavorites}>
+            <input type="checkbox" name="fav" value="1" defaultChecked={favoriteOnly} />
+            <span aria-hidden="true">{favoriteOnly ? "★" : "☆"}</span>
           </label>
-          <button className="btn btn-primary" type="submit">{t.searchBtn}</button>
-          {hasFilters && <Link className="btn btn-ghost" href="/dashboard">{t.clearSearch}</Link>}
+          <Link className="filter-view-button filter-view-grid" href={{ pathname: "/dashboard", query: { ...(query ? { q: query } : {}), ...(favoriteOnly ? { fav: "1" } : {}), ...(selectedTag ? { tag: selectedTag } : {}), ...(period !== "all" ? { period } : {}), ...(selectedStatus ? { status: selectedStatus } : {}), view: "grid" } }} aria-label={t.recordGrid} title={t.recordGrid} aria-pressed={view === "grid"}>▦</Link>
+          <Link className="filter-view-button filter-view-list" href={{ pathname: "/dashboard", query: { ...(query ? { q: query } : {}), ...(favoriteOnly ? { fav: "1" } : {}), ...(selectedTag ? { tag: selectedTag } : {}), ...(period !== "all" ? { period } : {}), ...(selectedStatus ? { status: selectedStatus } : {}), view: "list" } }} aria-label={t.recordList} title={t.recordList} aria-pressed={view === "list"}>☷</Link>
         </form>
+        <FilterSubmit />
+        {hasFilters && <div className="filter-results"><span aria-live="polite">{t.dashMatches.replace("{count}", String(foundMeetingCount))}</span><Link href="/dashboard" className="filter-reset">{t.resetFilters}</Link></div>}
       </div>
       <Poll active={rows.some((m) => m.view === "PROCESSING")} />
 
-      <MeetingList key={meetingCards.map((meeting) => `${meeting.id}:${meeting.updatedAt}:${meeting.tasks.map((task) => `${task.id}:${task.updatedAt}`).join(",")}`).join("|")} initialMeetings={meetingCards} t={t} locale={locale} timeZone={timeZone} taskLabels={labels} canEditTasks={canEditTasks} hasFilters={hasFilters} />
+      <div className="meeting-view-switch" role="group" aria-label={t.recordList}>
+        <Link href={`/dashboard?${new URLSearchParams({ ...(query ? { q: query } : {}), ...(favoriteOnly ? { fav: "1" } : {}), ...(selectedTag ? { tag: selectedTag } : {}), ...(period !== "all" ? { period } : {}), ...(selectedStatus ? { status: selectedStatus } : {}), view: "list" })}`} aria-pressed={view === "list"}>{t.recordList}</Link>
+        <Link href={`/dashboard?${new URLSearchParams({ ...(query ? { q: query } : {}), ...(favoriteOnly ? { fav: "1" } : {}), ...(selectedTag ? { tag: selectedTag } : {}), ...(period !== "all" ? { period } : {}), ...(selectedStatus ? { status: selectedStatus } : {}), view: "grid" })}`} aria-pressed={view === "grid"}>{t.recordGrid}</Link>
+      </div>
+      <MeetingList key={meetingCards.map((meeting) => `${meeting.id}:${meeting.updatedAt}:${meeting.tasks.map((task) => `${task.id}:${task.updatedAt}`).join(",")}`).join("|")} initialMeetings={meetingCards} t={t} locale={locale} timeZone={timeZone} taskLabels={labels} canEditTasks={canEditTasks} canCreate={canCreate} hasFilters={hasFilters} view={view} query={query} />
 
       {(visibleHigh.length > 0 || visibleTasks.length > 0) && <div className="dashboard-what-now" aria-label={lang === "ru" ? "Что сделать сейчас" : "What to do now"}>
         <h3 className="text-sm font-medium mb-2">{t.dashWhatNow}</h3>

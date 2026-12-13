@@ -1,5 +1,5 @@
 "use client";
-import { useState, useTransition, type ReactNode } from "react";
+import { useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
   changeRoleAction, createInviteAction, createWorkspaceAction, deleteWorkspaceAction, removeMemberAction, renameWorkspaceAction, revokeInviteAction,
@@ -7,6 +7,8 @@ import {
 import { can, canChangeRole, canInviteRole, ROLES, type Role } from "@/lib/permissions";
 import type { InviteView, MemberView } from "@/lib/workspace-admin";
 import { formatDate } from "@/lib/format-date";
+import { ConfirmSheet } from "@/components/ui/sheet";
+import { Input, Select } from "@/components/ui/app-components";
 
 type T = Record<string, string>;
 type Outcome = { ok: true } | { ok: false; error: string };
@@ -33,6 +35,7 @@ export function WorkspacePanel({ t, workspace, role, members, invites, locale, t
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
+  const actionPending = useRef(false);
 
   // ---- workspace-level actions
   const [name, setName] = useState(workspace.name);
@@ -49,12 +52,20 @@ export function WorkspacePanel({ t, workspace, role, members, invites, locale, t
   const [inviteError, setInviteError] = useState("");
   const [fresh, setFresh] = useState<{ url: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<{ kind: "remove" | "leave" | "delete"; userId?: string } | null>(null);
 
-  const run = (job: () => Promise<Outcome>, onError: (message: string) => void, onOk?: () => void) =>
+  const run = (job: () => Promise<Outcome>, onError: (message: string) => void, onOk?: () => void) => {
+    if (actionPending.current) return;
+    actionPending.current = true;
     start(async () => {
-      const outcome = await job();
-      if (outcome.ok) { onError(""); onOk?.(); router.refresh(); } else onError(errorText(t, outcome));
+      try {
+        const outcome = await job();
+        if (outcome.ok) { onError(""); onOk?.(); router.refresh(); } else onError(errorText(t, outcome));
+      } catch {
+        onError(t.wsErr_generic);
+      } finally { actionPending.current = false; }
     });
+  };
 
   const canRename = !workspace.personal && can(role, "workspace.rename");
   const canInvite = !workspace.personal && can(role, "invites.manage");
@@ -83,22 +94,23 @@ export function WorkspacePanel({ t, workspace, role, members, invites, locale, t
               const removable = !m.you && canChangeRole(role, m.role, null);
               return (
                 <li key={m.userId} className="ws-member">
-                  <div className="min-w-0 flex-1">
+                  <div className="flex min-w-0 flex-1 items-center gap-3">
+                    <span className="ws-avatar" aria-hidden="true">{(m.email ?? m.userId).slice(0, 1).toUpperCase()}</span>
                     <p className="truncate font-medium">{m.email ?? m.userId.slice(0, 8)}{m.you && <span className="ml-2 text-sm font-normal text-muted">{t.wsYou}</span>}</p>
                   </div>
                   {editable ? (
-                    <select className="input h-9 w-auto text-sm" value={m.role} disabled={pending} aria-label={t.wsInviteRole}
+                    <Select className="h-9 w-auto text-sm" value={m.role} disabled={pending} aria-label={t.wsInviteRole}
                       onChange={(e) => run(() => changeRoleAction(workspace.id, m.userId, e.target.value), setMemberError)}>
                       {options.map((r) => <option key={r} value={r}>{t["role" + r]}</option>)}
-                    </select>
+                    </Select>
                   ) : <span className="ws-badge">{t["role" + m.role]}</span>}
                   {removable && (
                     <button type="button" className="ws-link-danger" disabled={pending}
-                      onClick={() => { if (confirm(t.wsRemoveConfirm)) run(() => removeMemberAction(workspace.id, m.userId), setMemberError); }}>{t.wsRemove}</button>
+                      onClick={() => setConfirmAction({ kind: "remove", userId: m.userId })}>{t.wsRemove}</button>
                   )}
                   {m.you && (
                     <button type="button" className="ws-link-danger" disabled={pending}
-                      onClick={() => { if (confirm(t.wsLeaveConfirm)) run(() => removeMemberAction(workspace.id, m.userId), setMemberError, () => router.push("/dashboard")); }}>{t.wsLeave}</button>
+                      onClick={() => setConfirmAction({ kind: "leave", userId: m.userId })}>{t.wsLeave}</button>
                   )}
                 </li>
               );
@@ -183,10 +195,17 @@ export function WorkspacePanel({ t, workspace, role, members, invites, locale, t
       {!workspace.personal && can(role, "workspace.delete") && (
         <Card title={t.wsDangerTitle} tone="danger">
           <button type="button" className="btn btn-ghost mt-3 text-danger" disabled={pending}
-            onClick={() => { if (confirm(t.wsDeleteConfirm)) run(() => deleteWorkspaceAction(workspace.id), setDangerError, () => router.push("/dashboard")); }}>{t.wsDelete}</button>
+            onClick={() => setConfirmAction({ kind: "delete" })}>{t.wsDelete}</button>
           <Notice error={dangerError} />
         </Card>
       )}
+      <ConfirmSheet open={!!confirmAction} onClose={() => setConfirmAction(null)} title={confirmAction?.kind === "delete" ? t.wsDelete : confirmAction?.kind === "leave" ? t.wsLeave : t.wsRemove} closeLabel={t.mdCancel} cancelLabel={t.mdCancel} confirmLabel={confirmAction?.kind === "delete" ? t.wsDelete : confirmAction?.kind === "leave" ? t.wsLeave : t.wsRemove} onConfirm={() => {
+        const action = confirmAction;
+        if (!action) return;
+        setConfirmAction(null);
+        if (action.kind === "delete") run(() => deleteWorkspaceAction(workspace.id), setDangerError, () => router.push("/dashboard"));
+        else if (action.userId) run(() => removeMemberAction(workspace.id, action.userId!), setMemberError, action.kind === "leave" ? () => router.push("/dashboard") : undefined);
+      }}>{confirmAction?.kind === "delete" ? t.wsDeleteConfirm : confirmAction?.kind === "leave" ? t.wsLeaveConfirm : t.wsRemoveConfirm}</ConfirmSheet>
     </div>
   );
 }

@@ -2,9 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Sheet } from "@/components/ui/sheet";
+import { ConfirmSheet } from "@/components/ui/sheet";
+import { Badge as Chip, IconButton, Modal as Sheet, Tabs } from "@/components/ui/app-components";
 import { useToast } from "@/components/ui/toast";
-import { Chip } from "@/components/ui/primitives";
 import { downloadText, seekAndPlay } from "@/lib/audio-client";
 import { parseTranscript, toSrt, clock } from "@/lib/transcript";
 import { speakerNumber } from "@/lib/speakers";
@@ -43,7 +43,7 @@ export function MeetingDetailClient(props: Props) {
   const [titleDraft, setTitleDraft] = useState(props.title);
   const [titleEditing, setTitleEditing] = useState(false);
   const [favorite, setFavorite] = useState(props.favorite);
-  const [tab, setTab] = useState<"overview" | "transcript" | "ask">("overview");
+  const [tab, setTab] = useState<"summary" | "transcript" | "tasks" | "ask">("summary");
   const [audioUrl, setAudioUrl] = useState("");
   const audio = useRef<HTMLAudioElement>(null);
   const [playTime, setPlayTime] = useState(0);
@@ -63,6 +63,9 @@ export function MeetingDetailClient(props: Props) {
   const [askSources, setAskSources] = useState<{ start: number; end: number; quote: string }[]>([]);
   const [asking, setAsking] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const deleteLock = useRef(false);
 
   useEffect(() => {
     const resetTimer = window.setTimeout(() => {
@@ -204,14 +207,24 @@ export function MeetingDetailClient(props: Props) {
 
   function scheduleDelete() {
     if (!props.canDelete || deleting) return;
-    setDeleting(true);
+    setDeleteError(""); setDeleteConfirmOpen(true);
+  }
+
+  function confirmDelete() {
+    if (deleteLock.current) return;
+    deleteLock.current = true; setDeleting(true); setDeleteError(""); setDeleteConfirmOpen(false);
     let undone = false;
     const timer = window.setTimeout(async () => {
       if (undone) return;
-      await fetch(`/api/meetings/${id}`, { method: "DELETE", keepalive: true });
-      router.push("/dashboard"); router.refresh();
+      try {
+        const response = await fetch(`/api/meetings/${id}`, { method: "DELETE", keepalive: true });
+        if (!response.ok) throw new Error("delete_failed");
+        router.push("/dashboard"); router.refresh();
+      } catch {
+        setDeleteError(t.deleteFailed); setDeleteConfirmOpen(true); setDeleting(false); deleteLock.current = false;
+      }
     }, 8000);
-    const undo = () => { undone = true; clearTimeout(timer); setDeleting(false); };
+    const undo = () => { undone = true; clearTimeout(timer); setDeleting(false); deleteLock.current = false; };
     window.addEventListener("pagehide", () => { if (!undone) void fetch(`/api/meetings/${id}`, { method: "DELETE", keepalive: true }); }, { once: true });
     toast({ message: `${title} · ${t.mdDeletedToast}`, actionLabel: t.mdUndo, action: undo });
   }
@@ -226,8 +239,8 @@ export function MeetingDetailClient(props: Props) {
   const stageIndex = stage === "uploaded" ? 0 : stage === "transcribing" ? 1 : stage === "analyzing" ? 2 : 0;
 
   return <div className="mt-8">
-    <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><form className="min-w-0 flex-1" onSubmit={(event) => void saveTitle(event)}>{titleEditing ? <div className="flex gap-2"><input autoFocus className="input min-w-0 flex-1 text-2xl font-semibold" value={titleDraft} maxLength={120} onChange={(event) => setTitleDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") { setTitleDraft(title); setTitleEditing(false); } }} /><button className="btn btn-primary min-h-11">{t.mdSave}</button><button type="button" className="btn btn-ghost min-h-11" onClick={() => { setTitleDraft(title); setTitleEditing(false); }}>{t.mdCancel}</button></div> : <button type="button" className="text-left font-serif text-2xl font-semibold hover:text-accent" onClick={() => setTitleEditing(true)}>{title || t.mdTitlePlaceholder}</button>}</form>{props.canEdit && <div className="flex gap-2"><button className="btn btn-ghost min-h-11" onClick={() => setTitleEditing(true)}>{t.mdEdit}</button><button className="btn btn-ghost min-h-11" onClick={() => void toggleFavorite()} aria-pressed={favorite}>★</button></div>}</div>
-    <div className="flex flex-wrap items-center gap-2"><Chip>{statusLabel}</Chip>{props.uploaderName && <Chip>{t.wsUploadedBy.replace("{who}", props.uploaderName)}</Chip>}{props.parts.length > 1 && <Chip>{props.parts.length} {t.recPartsLabel} · {formatDuration(totalDuration)}</Chip>}{active.durationSec != null && props.parts.length === 1 && <Chip>{formatDuration(active.durationSec)}</Chip>}{props.speakerCodes.length > 0 && <Chip>{props.speakerCodes.length} {t.mdSpeakers}</Chip>}{active.transcript && <Chip>{active.transcript.trim().split(/\s+/).length} {t.mdWords}</Chip>}{props.tags.map((tag) => <Chip key={tag}>{tag}</Chip>)}<button type="button" aria-pressed={favorite} aria-label={favorite ? "★" : "☆"} className="min-h-11 rounded-full border border-line px-3 text-lg" onClick={() => void toggleFavorite()}>{favorite ? "★" : "☆"}</button></div>
+    <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><form className="min-w-0 flex-1" onSubmit={(event) => void saveTitle(event)}>{titleEditing ? <div className="flex gap-2"><input autoFocus className="input min-w-0 flex-1 text-2xl font-semibold" value={titleDraft} maxLength={120} onChange={(event) => setTitleDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") { setTitleDraft(title); setTitleEditing(false); } }} /><button className="btn btn-primary min-h-11">{t.mdSave}</button><button type="button" className="btn btn-ghost min-h-11" onClick={() => { setTitleDraft(title); setTitleEditing(false); }}>{t.mdCancel}</button></div> : <button type="button" className="text-left font-serif text-2xl font-semibold hover:text-accent" onClick={() => setTitleEditing(true)}>{title || t.mdTitlePlaceholder}</button>}</form>{props.canEdit && <div className="flex gap-2"><button className="btn btn-ghost min-h-11" onClick={() => setTitleEditing(true)}>{t.mdEdit}</button><IconButton label={favorite ? t.removeFavorite : t.addFavorite} aria-pressed={favorite} onClick={() => void toggleFavorite()}>★</IconButton></div>}</div>
+    <div className="flex flex-wrap items-center gap-2"><Chip>{statusLabel}</Chip>{props.uploaderName && <Chip>{t.wsUploadedBy.replace("{who}", props.uploaderName)}</Chip>}{props.parts.length > 1 && <Chip>{props.parts.length} {t.recPartsLabel} · {formatDuration(totalDuration)}</Chip>}{active.durationSec != null && props.parts.length === 1 && <Chip>{formatDuration(active.durationSec)}</Chip>}{props.speakerCodes.length > 0 && <Chip>{props.speakerCodes.length} {t.mdSpeakers}</Chip>}{active.transcript && <Chip>{active.transcript.trim().split(/\s+/).length} {t.mdWords}</Chip>}{props.tags.map((tag) => <Chip key={tag}>{tag}</Chip>)}<IconButton label={favorite ? t.removeFavorite : t.addFavorite} aria-pressed={favorite} onClick={() => void toggleFavorite()}>{favorite ? "★" : "☆"}</IconButton></div>
     {props.parts.length > 1 && <section className="mt-6"><h2 className="text-sm font-semibold text-muted">{t.mdChapter}</h2><div className="mt-2 flex flex-wrap gap-2">{props.parts.map((part, index) => <button key={part.id} type="button" aria-current={part.id === active.id ? "page" : undefined} className={`btn min-h-11 ${part.id === active.id ? "btn-primary" : "btn-ghost"}`} onClick={() => setActiveId(part.id)}>{t.mdPart} {index + 1} · {formatDuration(part.durationSec) ?? "—"}</button>)}</div></section>}
     <section className="mt-6 rounded-2xl border border-line bg-surface p-4 sm:p-5">
       {active.audioDeleted ? <p role="status" className="text-sm text-muted">{t.mdNoAudio}</p> : <>
@@ -240,17 +253,17 @@ export function MeetingDetailClient(props: Props) {
     {active.status === "PROCESSING" && <section className="mt-6 rounded-2xl border border-line bg-surface p-5" aria-busy="true"><ol className="grid grid-cols-4 gap-2 text-center text-xs sm:text-sm">{[t.mdStageUploaded, t.mdStageTranscribing, t.mdStageAnalyzing, t.mdStageDone].map((label, index) => <li key={label} className={`rounded-lg px-2 py-3 ${index <= stageIndex ? "bg-accent-soft text-accent" : "bg-surface-2 text-muted"}`}>{label}</li>)}</ol><div className="mt-5 space-y-3"><span className="block h-4 w-2/3 animate-pulse rounded bg-fg/10"/><span className="block h-4 w-full animate-pulse rounded bg-fg/10"/><span className="block h-4 w-4/5 animate-pulse rounded bg-fg/10"/></div></section>}
     {active.status === "ERROR" && <section className="mt-6 rounded-xl border border-danger/25 bg-danger/[.04] p-4"><p role="alert" className="text-sm text-danger">{t[ERROR_KEYS[props.error ?? ""] ?? "errorProcessing"]}</p>{props.canEdit && <button className="btn btn-primary mt-3 min-h-11" onClick={() => void retry()}>{t.mdRetry}</button>}</section>}
 
-    <nav className="mt-7 flex flex-wrap gap-2 border-b border-line" aria-label={t.mdOverview}>{(["overview", "transcript", "ask"] as const).map((key) => <button key={key} type="button" aria-current={tab === key ? "page" : undefined} className={`min-h-11 border-b-2 px-4 text-sm font-medium ${tab === key ? "border-accent text-accent" : "border-transparent text-muted"}`} onClick={() => setTab(key)}>{key === "overview" ? t.mdOverview : key === "transcript" ? t.mdTranscript : t.mdAsk}</button>)}</nav>
+    <Tabs items={[{ id: "summary", label: t.mdSummary }, { id: "transcript", label: t.mdTranscript }, { id: "tasks", label: t.mdTasks }, { id: "ask", label: t.mdAsk }]} active={tab} className="mt-7" onChange={(id) => { if (id === "summary" || id === "transcript" || id === "tasks" || id === "ask") setTab(id); }} />
 
-    {tab === "overview" && <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_18rem]">
+    {tab === "summary" && <div className="mt-6">
       <div className="space-y-8">
         <section><h2 className="text-sm font-semibold text-muted">{t.mdSummary}</h2><p className="mt-2 whitespace-pre-wrap font-serif text-xl leading-9">{active.summary ? applySpeakerNames(active.summary, speakerNames, props.locale) : t.mdNoSummary}</p></section>
         {active.decisions.length > 0 && <section><h2 className="text-lg font-semibold">{t.mdDecisions}</h2><ul className="mt-3 space-y-2">{active.decisions.map((item, index) => <li key={index} className="rounded-xl border-b-2 border-(--hl) bg-surface p-4">✓ {applySpeakerNames(item, speakerNames, props.locale)}</li>)}</ul></section>}
         {active.openQuestions.length > 0 && <section><h2 className="text-lg font-semibold">{t.mdOpenQuestions}</h2><ul className="mt-2 list-disc space-y-2 pl-5 text-muted">{active.openQuestions.map((item, index) => <li key={index}>{applySpeakerNames(item, speakerNames, props.locale)}</li>)}</ul></section>}
-        {active.tasks.length > 0 && <section><h2 className="text-lg font-semibold">{t.mdTasks}</h2><ul className="mt-2 divide-y divide-line">{active.tasks.map((task) => <TaskItem key={task.id} id={`task-${task.id}`} task={task} locale={props.locale} labels={props.taskLabels} displayTitle={applySpeakerNames(task.title, speakerNames, props.locale)} displayOwner={task.owner ? applySpeakerNames(task.owner, speakerNames, props.locale) : null} readOnly={!props.canEdit} />)}</ul></section>}
       </div>
-      <aside className="h-fit rounded-xl border border-line bg-surface p-4 lg:sticky lg:top-6"><h2 className="text-sm font-semibold">{t.mdChapter} · {t.mdTasks}</h2><ul className="mt-3 space-y-2 text-sm">{active.tasks.map((task) => <li key={task.id}><a href={`#task-${task.id}`} className="text-accent hover:underline">{applySpeakerNames(task.title, speakerNames, props.locale)}</a></li>)}</ul></aside>
     </div>}
+
+    {tab === "tasks" && <section className="app-card mt-6"><h2 className="text-lg font-semibold">{t.mdTasks}</h2>{active.tasks.length > 0 ? <ul className="mt-2 divide-y divide-line">{active.tasks.map((task) => <TaskItem key={task.id} id={`task-${task.id}`} task={task} locale={props.locale} labels={props.taskLabels} displayTitle={applySpeakerNames(task.title, speakerNames, props.locale)} displayOwner={task.owner ? applySpeakerNames(task.owner, speakerNames, props.locale) : null} readOnly={!props.canEdit} />)}</ul> : <p className="mt-2 text-sm text-muted">{t.noTasks}</p>}</section>}
 
     {tab === "transcript" && <section className="mt-6">
       <div className="flex flex-wrap items-center gap-2"><label className="sr-only" htmlFor="transcript-search">{t.mdSearch}</label><input id="transcript-search" className="input min-w-48 flex-1" value={query} onChange={(event) => { setQuery(event.target.value); setMatchIndex(0); }} placeholder={t.mdSearch} /><span className="text-xs tabular-nums text-muted">{query ? searchMatches.length ? t.mdSearchCount.replace("{current}", String(Math.min(matchIndex + 1, searchMatches.length))).replace("{total}", String(searchMatches.length)) : t.mdSearchNone : ""}</span><button className="btn btn-ghost min-h-11" onClick={() => setTranslated("")}>{t.showOriginal}</button><button className="btn btn-ghost min-h-11" onClick={() => void translateTranscript()}>{t.mdTranslate}</button>
@@ -258,12 +271,15 @@ export function MeetingDetailClient(props: Props) {
         {!editingTranscript && <><button className="btn btn-ghost min-h-11" onClick={() => exportNotes("txt")}>{t.mdExportTxt}</button><button className="btn btn-ghost min-h-11" onClick={exportSubtitles}>{t.mdExportSrt}</button></>}
       </div>
       {editingTranscript ? <div className="mt-4"><textarea className="input min-h-80 w-full font-mono text-sm leading-6" value={transcriptDraft} onChange={(event) => setTranscriptDraft(event.target.value)} /><button className="btn btn-primary mt-3 min-h-11" onClick={() => void saveTranscript()}>{t.mdSave}</button></div> : <>
-        {props.canEdit && props.speakerCodes.length > 0 && <div className="my-4 flex flex-wrap items-end gap-2 rounded-xl border border-line p-3">{props.speakerCodes.map((code) => <label key={code} className="text-xs text-muted">{speakerNames[code] || `${t.speaker} ${speakerNumber(code)}`}<input className="input mt-1 h-10 w-36" value={speakerNameDraft[code] ?? speakerNames[code] ?? ""} list="speaker-name-suggestions" maxLength={40} onChange={(event) => setSpeakerNameDraft({ ...speakerNameDraft, [code]: event.target.value })} /></label>)}<datalist id="speaker-name-suggestions">{props.speakerSuggestions.map((name) => <option key={name} value={name} />)}</datalist><button className="btn btn-ghost min-h-11" onClick={() => void saveNames(speakerNameDraft)}>{t.mdSaveNames}</button></div>}
-        <div className="mt-4 space-y-1">{lines.map((line) => {
+        {props.speakerCodes.length > 0 && <section className="speaker-guide mt-5" aria-label={t.mdWhoIsWho}>
+          <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm font-semibold">{t.mdWhoIsWho}</p><p className="mt-1 text-xs text-muted">{t.mdNameSuggestions}</p></div>{props.canEdit && <button type="button" className="btn btn-ghost min-h-11" onClick={() => { setSpeakerNameDraft(speakerNames); setNameSheetOpen(true); }}>{t.mdEdit}</button>}</div>
+          <div className="mt-3 flex flex-wrap gap-2">{props.speakerCodes.map((code) => <span key={code} className={`speaker-pill speaker-tone-${Math.min(speakerNumber(code), 6)}`}><i aria-hidden="true" />{speakerNames[code] || `${t.speaker} ${speakerNumber(code)}`}</span>)}</div>
+        </section>}
+        <div className="transcript-reading mt-4 space-y-2">{lines.map((line) => {
           const activeLine = line.time !== null && playTime >= line.time && playTime < line.time + 15;
           const matched = query && line.text.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
-          return <button key={line.key} type="button" data-transcript-line={line.key} disabled={line.time === null || !audioUrl} onClick={() => { if (line.time !== null) seek(line.time); }} className={`flex w-full items-start gap-3 rounded-lg px-3 py-2 text-left transition-colors ${activeLine ? "bg-hl/50" : "hover:bg-surface-2"}`}>
-            <span className="shrink-0 font-mono text-xs text-accent">{line.time === null ? "" : formatStamp(line.time + offset)}</span><span className="leading-7">{line.speaker && <strong className="mr-2 text-accent">{speakerNames[line.speaker] ?? `${t.speaker} ${speakerNumber(line.speaker)}`}</strong>}{matched ? line.text.split(new RegExp(`(${query.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "ig")).map((piece, index) => piece.toLocaleLowerCase() === query.trim().toLocaleLowerCase() ? <mark key={index} className="rounded bg-hl px-0.5">{piece}</mark> : piece) : applySpeakerNames(line.text, speakerNames, props.locale)}</span>
+          return <button key={line.key} type="button" data-transcript-line={line.key} disabled={line.time === null || !audioUrl} onClick={() => { if (line.time !== null) seek(line.time); }} className={`transcript-row ${line.speaker ? `speaker-tone-${Math.min(speakerNumber(line.speaker), 6)}` : ""} ${activeLine ? "is-active" : ""}`}>
+            <span className="transcript-time">{line.time === null ? "" : formatStamp(line.time + offset)}</span><span className="transcript-copy">{line.speaker && <strong className="transcript-speaker"><i aria-hidden="true" />{speakerNames[line.speaker] ?? `${t.speaker} ${speakerNumber(line.speaker)}`}</strong>}<span className="transcript-words">{matched ? line.text.split(new RegExp(`(${query.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "ig")).map((piece, index) => piece.toLocaleLowerCase() === query.trim().toLocaleLowerCase() ? <mark key={index} className="rounded bg-hl px-0.5">{piece}</mark> : piece) : applySpeakerNames(line.text, speakerNames, props.locale)}</span></span>
           </button>;
         })}</div>
       </>}
@@ -275,6 +291,7 @@ export function MeetingDetailClient(props: Props) {
       <button className="btn btn-ghost min-h-11" onClick={() => void navigator.clipboard.writeText([title, active.recordedAt ? formatDateTime(new Date(active.recordedAt), props.locale, props.timeZone, true) : "", active.summary ? applySpeakerNames(active.summary, speakerNames, props.locale) : "", ...active.decisions.map((item) => applySpeakerNames(item, speakerNames, props.locale))].join("\n\n")).then(() => toast({ message: t.mdCopied }))}>{t.mdCopyNotes}</button><button className="btn btn-ghost min-h-11" onClick={() => exportNotes("md")}>{t.mdExportMd}</button><button className="btn btn-ghost min-h-11" onClick={() => exportNotes("txt")}>{t.mdExportTxt}</button><button className="btn btn-ghost min-h-11" onClick={exportSubtitles}>{t.mdExportSrt}</button>{props.canShare && <button className="btn btn-ghost min-h-11" onClick={() => setShareOpen(true)}>{t.mdShare}</button>}{props.canDelete && <button className="btn btn-ghost min-h-11 text-danger" onClick={scheduleDelete}>{t.mdDelete}</button>}
     </div>
     <ShareSheet open={shareOpen} onClose={() => setShareOpen(false)} meetingId={id} title={title} t={t} locale={props.locale} timeZone={props.timeZone} />
+    <ConfirmSheet open={deleteConfirmOpen} onClose={() => { if (!deleting) setDeleteConfirmOpen(false); }} title={t.mdDelete} closeLabel={t.mdCancel} cancelLabel={t.mdCancel} confirmLabel={deleting ? t.deleting : t.mdDelete} onConfirm={() => void confirmDelete()}>{deleteError || t.deleteConfirm}</ConfirmSheet>
     {props.canEdit && <SpeakerNamesSheet open={nameSheetOpen && props.speakerCodes.length >= 2 && props.speakerCodes.length <= 3} onClose={() => setNameSheetOpen(false)} codes={props.speakerCodes} samples={props.speakerSamples} names={speakerNameDraft} setNames={setSpeakerNameDraft} suggestions={[...props.speakerSuggestions, ...(activeIndex > 0 ? Object.values(props.parts[0]?.speakerNames ?? {}) : [])]} onSave={saveNames} onPlay={seek} t={t} />}
     {deleting && <p className="sr-only" role="status">{t.mdDeletedToast}</p>}
   </div>;

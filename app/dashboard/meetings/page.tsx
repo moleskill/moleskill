@@ -11,6 +11,7 @@ import { dateKeyInTimeZone, monthRangeInTimeZone } from "@/lib/timezone";
 import { applySpeakerNames } from "@/lib/speaker-text";
 import { formatDateGroup, formatTime } from "@/lib/format-date";
 import { displayTitle } from "@/lib/display-title";
+import { PageHeader } from "@/components/ui/app-components";
 
 type Search = { q?: string; fav?: string; tag?: string; month?: string; cursor?: string };
 const PAGE_SIZE = 40;
@@ -50,7 +51,7 @@ export default async function MeetingsIndex({ searchParams }: { searchParams: Pr
   const allTags = [...new Set(tags.flatMap((row) => row.tags))].sort((a, b) => a.localeCompare(b));
   const clear = "/dashboard/meetings";
   return <div className="mx-auto max-w-5xl">
-    <header className="flex flex-wrap items-end justify-between gap-4"><div><h1 className="font-serif text-3xl font-semibold">{t.dashListTitle}</h1><p className="mt-1 text-sm text-muted">{t.dashListSubtitle}</p></div><Link href="/dashboard" className="btn btn-ghost min-h-11">{t.dashListDashboard}</Link></header>
+    <PageHeader title={t.dashListTitle} subtitle={t.dashListSubtitle} action={<Link href="/dashboard" className="btn btn-ghost min-h-11">{t.dashListDashboard}</Link>} />
     <form method="get" className="mt-6 flex flex-wrap gap-2 rounded-2xl border border-line bg-surface p-3"><input className="input min-w-48 flex-1" name="q" defaultValue={q} placeholder={t.dashListSearch} aria-label={t.dashListSearch} />{allTags.length > 0 && <select className="input w-auto max-w-44" name="tag" defaultValue={tag} aria-label={t.dashListTags}><option value="">{t.dashListAllTags}</option>{allTags.map((item) => <option key={item} value={item}>{item}</option>)}</select>}<label className="flex min-h-11 items-center gap-2 px-2 text-sm"><input type="checkbox" name="fav" value="1" defaultChecked={favorite}/>{t.dashListFavorites}</label><label className="flex min-h-11 items-center gap-2 text-sm">{t.dashListMonth}<input className="input w-40" type="month" name="month" defaultValue={month}/></label><button className="btn btn-primary min-h-11">{t.searchBtn}</button>{(q || tag || favorite || month) && <Link className="btn btn-ghost min-h-11" href={clear}>{t.clearSearch}</Link>}</form>
     {groups.length ? <div className="mt-7 space-y-7">{groups.map(([day, meetings]) => <section key={day}><h2 className="sticky top-0 z-10 -mx-2 bg-bg/90 px-2 py-2 font-serif text-lg backdrop-blur">{day === today ? t.dashListToday : day === new Date(`${today}T00:00:00Z`).toISOString().slice(0, 10) ? t.dashListYesterday : formatDateGroup(day, locale)}</h2><div className="mt-2 space-y-2">{meetings.map((meeting) => {
       const date = meeting.recordedAt ?? meeting.createdAt;

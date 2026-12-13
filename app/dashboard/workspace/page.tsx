@@ -5,6 +5,7 @@ import { listInvites, listMembers } from "@/lib/workspace-admin";
 import { WorkspacePanel } from "./panel";
 import { getUserTz } from "@/lib/today";
 import { intlLocale } from "@/lib/locale";
+import { PageHeader } from "@/components/ui/app-components";
 
 export default async function WorkspacePage() {
   const ctx = await requireContext();
@@ -17,12 +18,7 @@ export default async function WorkspacePage() {
 
   return (
     <>
-      <div className="dashboard-page-heading">
-        <div>
-          <h1 className="page-title">{t.wsTitle}</h1>
-          <p className="page-subtitle">{t.wsSub}</p>
-        </div>
-      </div>
+      <PageHeader title={t.wsTitle} subtitle={t.wsSub} />
       <WorkspacePanel
         t={t}
         locale={intlLocale(lang)}

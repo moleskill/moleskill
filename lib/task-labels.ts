@@ -7,6 +7,7 @@ export function taskLabels(t: Record<string, string>) {
     heardText: t.heardText, heardDay: t.heardDay, askMonthYear: t.askMonthYear, askDate: t.askDate,
     monthLabel: t.monthLabel, yearLabel: t.yearLabel,
     saveError: t.taskSaveError, conflict: t.taskConflict, invalidDate: t.taskInvalidDate,
+    completedNotice: t.taskCompletedNotice, undo: t.taskUndo,
   };
 }
 export type TaskLabels = ReturnType<typeof taskLabels>;

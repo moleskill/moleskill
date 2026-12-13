@@ -17,6 +17,14 @@ function localMidnightUtc(year: number, month: number, day: number, timeZone: st
   return new Date(guess);
 }
 
+/** UTC instant for a calendar day boundary in the requested IANA zone. */
+export function startOfDayInTimeZone(day: string, timeZone: string): Date {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!match) return new Date(`${day}T00:00:00.000Z`);
+  try { return localMidnightUtc(Number(match[1]), Number(match[2]), Number(match[3]), timeZone); }
+  catch { return localMidnightUtc(Number(match[1]), Number(match[2]), Number(match[3]), "UTC"); }
+}
+
 /** Exact UTC query range for a calendar month in the user's local time zone. */
 export function monthRangeInTimeZone(month: string, timeZone: string): { start: Date; end: Date } | null {
   const match = /^(\d{4})-(\d{2})$/.exec(month);

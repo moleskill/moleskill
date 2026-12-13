@@ -28,6 +28,19 @@ pnpm dev
 
 Brevo, Google, Deepgram, Groq and Supabase keys are required only for their live features. Without provider keys, the app shows clear setup errors; unit tests and static compilation do not call the providers.
 
+## Dashboard illustrations
+
+The dashboard's decorative WebP illustrations are from the open-source V1 collection by [3dicons](https://3dicons.co/), released under [CC0 1.0](https://3dicons.co/about). The local files are 200×200 px renders served from the collection's official asset store; the white render background was removed to preserve transparency in the UI:
+
+| File | Source icon | Use |
+| --- | --- | --- |
+| `public/images/dashboard/meetings.webp` | [Calender](https://3dicons.co/icons/0ef25b-calender) | Monthly meeting statistic and sidebar privacy note |
+| `public/images/dashboard/tasks.webp` | [Tick](https://3dicons.co/icons/1b714e-tick) | Open task statistic |
+| `public/images/dashboard/time.webp` | [Clock](https://3dicons.co/icons/8ef1fa-clock) | Overdue task statistic |
+| `public/images/dashboard/empty-recordings.webp` | [Notebook](https://3dicons.co/icons/628100-notebook) | Empty recordings state |
+
+All four are from the CC0 V1 collection; no Fluent Emoji assets are used.
+
 ## Environment variables
 
 | Variable | Purpose / source |

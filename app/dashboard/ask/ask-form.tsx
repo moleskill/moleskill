@@ -16,6 +16,7 @@ export function AskForm({ t, meetings }: { t: Record<string, string>; meetings: 
   const nextId = useRef(0);
   const [hasAudio, setHasAudio] = useState(false);
   const [activeEnd, setActiveEnd] = useState<number | null>(null);
+  const [copiedId, setCopiedId] = useState<number | null>(null);
 
   async function ask(question: string) {
     question = question.trim();
@@ -58,7 +59,7 @@ export function AskForm({ t, meetings }: { t: Record<string, string>; meetings: 
           {meetings.map((m) => <option key={m.id} value={m.id}>{m.title} · {m.date}</option>)}
         </select>
         <form onSubmit={(e) => { e.preventDefault(); void ask(q); }} className="flex min-w-0 flex-1 gap-2">
-          <input className="input min-w-0 flex-1" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.askPlaceholder} aria-label={t.askPh} maxLength={500} disabled={!meetings.length} />
+          <textarea rows={1} className="input min-w-0 flex-1" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} placeholder={t.askPlaceholder} aria-label={t.askPh} maxLength={500} disabled={!meetings.length} />
           <button className="btn btn-primary shrink-0" disabled={busy || !q.trim() || !meetings.length}>{t.askBtn}</button>
         </form>
       </div>
@@ -80,6 +81,7 @@ export function AskForm({ t, meetings }: { t: Record<string, string>; meetings: 
       <div className="mt-6 space-y-4">
         {log.map((x) => (
           <article key={x.id} className="answer-card card p-5 sm:p-6">
+            <button type="button" className="answer-copy" aria-label={copiedId === x.id ? t.askCopied : t.askCopy} title={copiedId === x.id ? t.askCopied : t.askCopy} onClick={() => { void navigator.clipboard.writeText(x.a).then(() => { setCopiedId(x.id); window.setTimeout(() => setCopiedId((id) => id === x.id ? null : id), 1800); }).catch(() => undefined); }}>{copiedId === x.id ? t.askCopied : t.askCopy}</button>
             <p className="text-sm font-medium text-muted">{x.q}</p>
             <p className={`mt-2 whitespace-pre-wrap leading-7 ${x.error ? "text-danger" : ""}`}>{x.a}</p>
             {x.sources.length > 0 && (

@@ -7,6 +7,7 @@ const FILE_EXT = String.raw`(?:mp3|m4a|mp4|wav|webm|ogg|flac|aac|opus)`;
 export function isTechnicalTitle(value: string) {
   const title = value.trim();
   return !title ||
+    /^(?:Запись|Recording),\s+(?:\d{1,2}\s+\p{L}{3,}\.?|\p{L}{3,}\.?\s+\d{1,2}),\s+\d{1,2}:\d{2}$/iu.test(title) ||
     /^[{(]?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[})]?$/i.test(title) ||
     new RegExp(`^(?:recording|audio|upload)[-_]\\d+.*\\.${FILE_EXT}$`, "i").test(title) ||
     new RegExp(`\\.${FILE_EXT}$`, "i").test(title) ||

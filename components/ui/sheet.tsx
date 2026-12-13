@@ -19,3 +19,5 @@ export function Sheet({ open, onClose, title, closeLabel, children }: { open: bo
 export function ConfirmSheet({ open, onClose, title, children, confirmLabel, cancelLabel, closeLabel, onConfirm }: { open: boolean; onClose: () => void; title: string; children: React.ReactNode; confirmLabel: string; cancelLabel: string; closeLabel: string; onConfirm: () => void }) {
   return <Sheet open={open} onClose={onClose} title={title} closeLabel={closeLabel}><p className="text-sm text-muted">{children}</p><div className="mt-5 flex justify-end gap-2"><button className="btn btn-ghost min-h-11" autoFocus onClick={onClose}>{cancelLabel}</button><button className="btn btn-primary min-h-11" onClick={onConfirm}>{confirmLabel}</button></div></Sheet>;
 }
+
+export const Modal = Sheet;

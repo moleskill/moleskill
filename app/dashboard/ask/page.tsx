@@ -7,6 +7,7 @@ import { getUserTz } from "@/lib/today";
 import { intlLocale } from "@/lib/locale";
 import { formatDateTime } from "@/lib/format-date";
 import { displayTitle } from "@/lib/display-title";
+import { PageHeader } from "@/components/ui/app-components";
 
 export default async function Ask() {
   const ctx = await requireContext();
@@ -32,12 +33,7 @@ export default async function Ask() {
 
   return (
     <>
-      <div className="dashboard-page-heading">
-        <div>
-          <h1 className="page-title">{t.askTitle}</h1>
-        <p className="page-subtitle">{t.askSub}</p>
-        </div>
-      </div>
+      <PageHeader title={t.askTitle} subtitle={t.askSub} />
       <AskForm t={t} meetings={meetings} />
     </>
   );

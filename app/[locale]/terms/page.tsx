@@ -10,7 +10,7 @@ export default async function TermsPage({ params }: { params: Promise<{ locale: 
   return (
     <>
       <SiteHeader variant="auth" />
-      <main className="mx-auto max-w-3xl px-5 py-12 sm:px-8 sm:py-20">
+      <main className="legal-document mx-auto max-w-3xl px-5 py-12 sm:px-8 sm:py-20">
         <Link href="/" className="text-sm text-accent hover:underline">{en ? "← Home" : "← На главную"}</Link>
         <h1 className="mt-5 text-3xl font-semibold tracking-[-.04em]">{en ? "MoleSkill Terms of Use" : "Условия использования MoleSkill"}</h1>
         <p className="mt-2 text-sm text-muted">{en ? "Effective date: October 23, 2026 · Version 2026-10-23" : "Дата вступления в силу: 23 октября 2026 года · Версия 2026-10-23"}</p>

@@ -17,6 +17,7 @@ import { CalendarKeys } from "@/components/calendar/calendar-keys";
 import { applySpeakerNames } from "@/lib/speaker-text";
 import { formatDate, formatTime, joinDateParts } from "@/lib/format-date";
 import { displayTitle } from "@/lib/display-title";
+import { PageHeader } from "@/components/ui/app-components";
 
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getT();
@@ -118,12 +119,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
 
   return (
     <>
-      <div className="dashboard-page-heading">
-        <div>
-          <h1 className="page-title">{t.calTitle}</h1>
-          <p className="page-subtitle">{t.calSub}</p>
-        </div>
-      </div>
+      <PageHeader title={t.calTitle} subtitle={t.calSub} />
 
       {reviewCount > 0 && (
         <div className="cal-callout">

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { requireContext } from "@/lib/context";
 import { can } from "@/lib/permissions";
@@ -10,6 +11,7 @@ import { TaskItem } from "../client";
 import { applySpeakerNames } from "@/lib/speaker-text";
 import { displayTitle } from "@/lib/display-title";
 import { getUserTz } from "@/lib/today";
+import { Card, EmptyState, PageHeader } from "@/components/ui/app-components";
 
 type Row = Awaited<ReturnType<typeof load>>[number];
 
@@ -17,27 +19,30 @@ const load = (workspaceId: string) =>
   prisma.task.findMany({
     where: { workspaceId },
     orderBy: [{ done: "asc" }, { dueDate: { sort: "asc", nulls: "last" } }],
-    include: { meeting: { select: { title: true, speakerNames: true, recordedAt: true, createdAt: true } } },
+        include: { meeting: { select: { id: true, title: true, speakerNames: true, recordedAt: true, createdAt: true } } },
   });
 
 // Declared at module level: a component created inside the page body would be remounted on every render.
-function Section({ title, rows, locale, labels, tone, readOnly, timeZone }: { title: string; rows: Row[]; locale: string; labels: TaskLabels; tone?: "danger" | "warn"; readOnly: boolean; timeZone: string }) {
+function Section({ title, rows, locale, labels, tone, readOnly, timeZone, today }: { title: string; rows: Row[]; locale: string; labels: TaskLabels; tone?: "danger" | "warn"; readOnly: boolean; timeZone: string; today: string }) {
   if (rows.length === 0) return null;
   return (
     <section className={`task-section mt-8 ${tone === "danger" ? "task-section-danger" : ""}`}>
       <h2 className={`text-sm font-semibold ${tone === "danger" ? "text-danger" : tone === "warn" ? "text-warn" : "text-muted"}`}>{title} <span className="font-normal text-muted">{rows.length}</span></h2>
-      <ul className="app-panel mt-3 divide-y divide-line/80 px-4 sm:px-5">
-        {rows.map((k) => <TaskItem key={k.id} task={toTaskDto(k)} locale={locale} labels={labels} context={displayTitle(k.meeting.title, k.meeting.recordedAt ?? k.meeting.createdAt, locale.startsWith("ru") ? "ru" : "en", timeZone)} displayTitle={applySpeakerNames(k.title, k.meeting.speakerNames as Record<string, string> | null, locale)} displayOwner={k.owner ? applySpeakerNames(k.owner, k.meeting.speakerNames as Record<string, string> | null, locale) : null} overdue={tone === "danger"} readOnly={readOnly} />)}
-      </ul>
+      <Card className="task-list-card mt-3 px-4 sm:px-5"><ul className="divide-y divide-line/80">
+        {rows.map((k) => <TaskItem key={k.id} task={toTaskDto(k)} locale={locale} labels={labels} context={displayTitle(k.meeting.title, k.meeting.recordedAt ?? k.meeting.createdAt, locale.startsWith("ru") ? "ru" : "en", timeZone)} contextHref={`/dashboard/meetings/${k.meeting.id}`} displayTitle={applySpeakerNames(k.title, k.meeting.speakerNames as Record<string, string> | null, locale)} displayOwner={k.owner ? applySpeakerNames(k.owner, k.meeting.speakerNames as Record<string, string> | null, locale) : null} overdue={tone === "danger"} today={today} readOnly={readOnly} />)}
+      </ul></Card>
     </section>
   );
 }
 
-export default async function Tasks() {
+export default async function Tasks({ searchParams }: { searchParams: Promise<{ filter?: string }> }) {
   const ctx = await requireContext();
   const { t, lang } = await getT();
   const tasks = await load(ctx.workspace.id);
+  const filterParam = (await searchParams).filter;
+  const filter = filterParam === "open" || filterParam === "overdue" || filterParam === "done" ? filterParam : "all";
   const readOnly = !can(ctx.role, "task.edit");
+  const canCreateMeeting = can(ctx.role, "meeting.create");
   const locale = intlLocale(lang);
   const labels = taskLabels(t);
 
@@ -59,12 +64,10 @@ export default async function Tasks() {
 
   return (
     <>
-      <div className="dashboard-page-heading">
-        <div>
-          <h1 className="page-title">{t.tasksTitle}</h1>
-          <p className="page-subtitle">{t.tasksSub}</p>
-        </div>
-      </div>
+      <PageHeader title={t.tasksTitle} subtitle={t.tasksSub} />
+      <nav className="app-tabs task-filters" aria-label={t.tasksTitle}>
+        {([["all", t.tasksFilterAll], ["open", t.tasksOpen], ["overdue", t.tasksOverdue], ["done", t.tasksDone]] as const).map(([value, label]) => <Link key={value} href={`/dashboard/tasks${value === "all" ? "" : `?filter=${value}`}`} aria-current={filter === value ? "page" : undefined} className={filter === value ? "is-active" : ""}>{label}</Link>)}
+      </nav>
       <div className="task-stat-grid">
         {stats.map((s) => (
           <div key={s.label} className={`task-stat-card app-panel ${s.tone}`}>
@@ -73,11 +76,11 @@ export default async function Tasks() {
           </div>
         ))}
       </div>
-      {tasks.length === 0 && <p className="mt-10 text-center text-muted">{t.noTasks}</p>}
-      <Section title={t.tasksReview} rows={review} locale={locale} labels={labels} tone="warn" readOnly={readOnly} timeZone={timeZone} />
-      <Section title={t.tasksOverdue} rows={overdue} locale={locale} labels={labels} tone="danger" readOnly={readOnly} timeZone={timeZone} />
-      <Section title={t.tasksOpen} rows={open} locale={locale} labels={labels} readOnly={readOnly} timeZone={timeZone} />
-      <Section title={t.tasksDone} rows={done} locale={locale} labels={labels} readOnly={readOnly} timeZone={timeZone} />
+      {tasks.length === 0 && <EmptyState title={t.noTasks} description={t.tasksSub} action={canCreateMeeting ? <Link className="btn btn-primary" href="/dashboard/new">{t.newMeeting}</Link> : undefined} />}
+      {(filter === "all" || filter === "open") && <Section title={t.tasksReview} rows={review} locale={locale} labels={labels} tone="warn" readOnly={readOnly} timeZone={timeZone} today={today} />}
+      {(filter === "all" || filter === "open" || filter === "overdue") && <Section title={t.tasksOverdue} rows={overdue} locale={locale} labels={labels} tone="danger" readOnly={readOnly} timeZone={timeZone} today={today} />}
+      {(filter === "all" || filter === "open") && <Section title={t.tasksOpen} rows={open} locale={locale} labels={labels} readOnly={readOnly} timeZone={timeZone} today={today} />}
+      {(filter === "all" || filter === "done") && <Section title={t.tasksDone} rows={done} locale={locale} labels={labels} readOnly={readOnly} timeZone={timeZone} today={today} />}
     </>
   );
 }

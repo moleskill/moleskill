@@ -1,25 +1,52 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { fluentEmoji } from "@/lib/fluent-emoji";
 import { ConfirmSheet } from "@/components/ui/sheet";
-import { formatDate } from "@/lib/format-date";
+import { formatDate, formatTime } from "@/lib/format-date";
 import { displayTitle } from "@/lib/display-title";
+import { formatDuration } from "@/lib/meeting-detail";
 import type { TaskDto } from "@/lib/task-dto";
 import type { TaskLabels } from "@/lib/task-labels";
 import { CopyButton, ExportMinutes, RetryButton, TaskItem, TranscriptPlayer, TranslateMinutes } from "./client";
+import { AudioPlayer } from "@/components/ui/audio-player";
 
 type MeetingCardData = {
   id: string; seriesId: string | null; title: string; createdAt: string; recordedAt: string | null; updatedAt: string;
-  status: "DONE" | "PROCESSING" | "ERROR"; errorCode: string | null; errorMessage: string;
+  status: "DONE" | "PROCESSING" | "ERROR"; errorCode: string | null; errorMessage: string; processingStage: string | null;
   summary: string | null; decisions: string[]; openQuestions: string[]; tasks: TaskDto[];
   tags: string[]; favorite: boolean; transcript: string | null; transcriptRu: string | null;
+  speakerNames: Record<string, string> | null;
   audioUrl: string | null; audioDeleted: boolean; durationSec: number | null;
   canEdit: boolean; canDelete: boolean; uploader: string | null;
 };
 
 type Texts = Record<string, string>;
+
+function Highlight({ text, query }: { text: string; query: string }) {
+  if (!query.trim()) return text;
+  const escaped = query.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const parts = text.split(new RegExp(`(${escaped})`, "ig"));
+  return <>{parts.map((part, index) => part.toLocaleLowerCase() === query.trim().toLocaleLowerCase() ? <mark key={index} className="search-hit">{part}</mark> : part)}</>;
+}
+
+function MeetingSummary({ text, readMore, readLess, query }: { text: string; readMore: string; readLess: string; query: string }) {
+  const paragraph = useRef<HTMLParagraphElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [overflow, setOverflow] = useState(false);
+  useEffect(() => {
+    const node = paragraph.current;
+    if (!node) return;
+    const check = () => setOverflow(node.scrollHeight > node.clientHeight + 1);
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [text, expanded]);
+  return <div className={`meeting-summary ${expanded ? "is-expanded" : ""}`}><p ref={paragraph}><Highlight text={text} query={query}/></p>{(overflow || expanded) && <button type="button" className="summary-toggle" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>{expanded ? readLess : readMore}</button>}</div>;
+}
 
 function MeetingActions({ meeting, t, onPatch, onDeleted }: {
   meeting: MeetingCardData; t: Texts; onPatch: (patch: Partial<MeetingCardData>) => void; onDeleted: () => void;
@@ -32,9 +59,12 @@ function MeetingActions({ meeting, t, onPatch, onDeleted }: {
   const [tagDraft, setTagDraft] = useState("");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [pending, setPending] = useState(false);
+  const actionPending = useRef(false);
   const [error, setError] = useState("");
 
   async function save(patch: { title?: string; favorite?: boolean; tags?: string[] }) {
+    if (actionPending.current) return false;
+    actionPending.current = true;
     setPending(true); setError("");
     try {
       const response = await fetch(`/api/meetings/${meeting.id}`, {
@@ -47,10 +77,12 @@ function MeetingActions({ meeting, t, onPatch, onDeleted }: {
     } catch {
       setError(t.saveFailed);
       return false;
-    } finally { setPending(false); }
+    } finally { actionPending.current = false; setPending(false); }
   }
 
   async function remove() {
+    if (actionPending.current) return;
+    actionPending.current = true;
     setPending(true); setError("");
     try {
       const response = await fetch(`/api/meetings/${meeting.id}`, { method: "DELETE" });
@@ -60,7 +92,7 @@ function MeetingActions({ meeting, t, onPatch, onDeleted }: {
       router.refresh();
     } catch {
       setError(t.deleteFailed);
-    } finally { setPending(false); }
+    } finally { actionPending.current = false; setPending(false); }
   }
 
   async function addTag() {
@@ -114,8 +146,8 @@ function MeetingActions({ meeting, t, onPatch, onDeleted }: {
   </>;
 }
 
-export function MeetingList({ initialMeetings, t, locale, timeZone, taskLabels, canEditTasks, hasFilters = false }: {
-  initialMeetings: MeetingCardData[]; t: Texts; locale: string; timeZone: string; taskLabels: TaskLabels; canEditTasks: boolean; hasFilters?: boolean;
+export function MeetingList({ initialMeetings, t, locale, timeZone, taskLabels, canEditTasks, canCreate = false, hasFilters = false, view = "list", query = "" }: {
+  initialMeetings: MeetingCardData[]; t: Texts; locale: string; timeZone: string; taskLabels: TaskLabels; canEditTasks: boolean; canCreate?: boolean; hasFilters?: boolean; view?: "list" | "grid"; query?: string;
 }) {
   const [meetings, setMeetings] = useState(initialMeetings);
   const patchMeeting = (id: string, patch: Partial<MeetingCardData>) => setMeetings((current) => current.map((meeting) => meeting.id === id ? { ...meeting, ...patch } : meeting));
@@ -123,16 +155,16 @@ export function MeetingList({ initialMeetings, t, locale, timeZone, taskLabels, 
     const target = current.find((meeting) => meeting.id === id);
     return current.filter((meeting) => meeting.id !== id && (!target?.seriesId || meeting.seriesId !== target.seriesId));
   });
-  if (!meetings.length) return <div className="recordings-empty"><p className="font-medium">{hasFilters ? t.dashListNoMatches : t.dashListEmpty}</p><p className="mt-1 text-sm text-muted">{hasFilters ? t.dashListNoMatchesHint : t.dashListEmptyHint}</p></div>;
+  if (!meetings.length) return <div className="recordings-empty"><img src={fluentEmoji.empty} alt="" width="112" height="112"/><p className="font-medium">{hasFilters ? t.dashListNoMatches : t.dashListEmpty}</p><p className="mt-1 text-sm text-muted">{hasFilters ? t.dashListNoMatchesHint : t.dashListEmptyHint}</p>{hasFilters ? <Link href="/dashboard" className="btn btn-ghost mt-3">{t.resetFilters}</Link> : canCreate && <Link href="/dashboard/new" className="btn btn-primary mt-3">{t.newMeeting}</Link>}</div>;
 
-  return <div className="recordings-list">
-    {meetings.map((meeting) => <MeetingCard key={meeting.id} meeting={meeting} t={t} locale={locale} timeZone={timeZone} taskLabels={taskLabels} canEditTasks={canEditTasks} onPatch={(patch) => patchMeeting(meeting.id, patch)} onDeleted={() => removeMeeting(meeting.id)}/>)
+  return <div className="recordings-list" data-view={view}>
+    {meetings.map((meeting, index) => <MeetingCard key={meeting.id} meeting={meeting} featured={index === 0} t={t} locale={locale} timeZone={timeZone} taskLabels={taskLabels} canEditTasks={canEditTasks} query={query} onPatch={(patch) => patchMeeting(meeting.id, patch)} onDeleted={() => removeMeeting(meeting.id)}/>)
     }
   </div>;
 }
 
-function MeetingCard({ meeting, t, locale, timeZone, taskLabels, canEditTasks, onPatch, onDeleted }: {
-  meeting: MeetingCardData; t: Texts; locale: string; timeZone: string; taskLabels: TaskLabels; canEditTasks: boolean;
+function MeetingCard({ meeting, featured, t, locale, timeZone, taskLabels, canEditTasks, onPatch, onDeleted, query }: {
+  meeting: MeetingCardData; featured: boolean; t: Texts; locale: string; timeZone: string; taskLabels: TaskLabels; canEditTasks: boolean; query: string;
   onPatch: (patch: Partial<MeetingCardData>) => void; onDeleted: () => void;
 }) {
       const display = displayTitle(meeting.title, new Date(meeting.recordedAt ?? meeting.createdAt), locale.toLowerCase().startsWith("ru") ? "ru" : "en", timeZone);
@@ -142,12 +174,31 @@ function MeetingCard({ meeting, t, locale, timeZone, taskLabels, canEditTasks, o
         return `- [${task.done ? "x" : " "}] ${task.title} — ${task.owner ?? t.noOwner}, ${due}`;
       }).join("\n")}` : ""].filter(Boolean).join("\n\n");
       const createdLabel = formatDate(new Date(meeting.createdAt), locale, timeZone, { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+      const recordedDate = new Date(meeting.recordedAt ?? meeting.createdAt);
+      const recordedDay = formatDate(recordedDate, locale, timeZone, { day: "numeric" });
+      const recordedMonth = formatDate(recordedDate, locale, timeZone, { month: "short" }).replace(/\.$/, "").toLocaleLowerCase(locale);
+      const recordedTimeLabel = formatTime(recordedDate, locale, timeZone);
+      const durationLabel = formatDuration(meeting.durationSec);
+      const speakers = Object.values(meeting.speakerNames ?? {}).filter(Boolean);
       const statusLabel = meeting.status === "DONE" ? t.statusDone : meeting.status === "PROCESSING" ? t.statusProcessing : meeting.errorCode === "NO_SPEECH" ? t.statusNoSpeech : t.statusError;
       const audioRef = useRef<HTMLAudioElement | null>(null);
-      return <article className="meeting-card dashboard-meeting-card card">
+      const [showAllTasks, setShowAllTasks] = useState(false);
+      const [expanded, setExpanded] = useState(featured);
+      const [compactPlaying, setCompactPlaying] = useState(false);
+      const expandFromCard = (event: React.MouseEvent<HTMLElement>) => {
+        if (featured || (event.target instanceof Element && event.target.closest("a,button,input,select,textarea,summary,label"))) return;
+        setExpanded((value) => !value);
+      };
+      const expandFromKeyboard = (event: React.KeyboardEvent<HTMLElement>) => {
+        if (featured || (event.target !== event.currentTarget) || (event.key !== "Enter" && event.key !== " ")) return;
+        event.preventDefault(); setExpanded((value) => !value);
+      };
+      return <article className="meeting-card dashboard-meeting-card card" data-featured={featured || undefined} data-expanded={expanded || undefined} data-has-decisions={meeting.decisions.length > 0 || undefined} data-has-notes={Boolean(meeting.summary || meeting.decisions.length || meeting.openQuestions.length) || undefined} role={featured ? undefined : "button"} tabIndex={featured ? undefined : 0} aria-label={featured ? undefined : `${display} · ${expanded ? t.collapseRecord : t.expandRecord}`} aria-expanded={featured ? undefined : expanded} onClick={expandFromCard} onKeyDown={expandFromKeyboard}>
+        <aside className="meeting-date-column"><strong>{recordedDay}</strong><span className="meeting-date-month">{recordedMonth}</span><time dateTime={recordedDate.toISOString()}>{recordedTimeLabel}</time>{durationLabel && <span className="meeting-date-duration" aria-label={`${t.duration}: ${durationLabel}`}>{durationLabel}</span>}</aside>
         <header className="meeting-card-header">
           <div className="min-w-0">
-            <Link href={`/dashboard/meetings/${meeting.id}`} className="meeting-card-title">{display}</Link>
+            {expanded ? <Link href={`/dashboard/meetings/${meeting.id}`} className="meeting-card-title"><Highlight text={display} query={query}/></Link> : <span className="meeting-card-title"><Highlight text={display} query={query}/></span>}
+            {speakers.length > 0 && <span className="meeting-speakers" aria-label={speakers.join(", ")}>{speakers.slice(0,3).map((name, index) => <span key={`${name}-${index}`} title={name}>{name.trim().split(/\s+/).map((part) => part[0]).slice(0,2).join("").toUpperCase()}</span>)}{speakers.length > 3 && <span>+{speakers.length - 3}</span>}</span>}
             <p className="meeting-card-date">{t.meetingCreatedAt} {createdLabel}{meeting.uploader ? ` · ${t.wsUploadedBy.replace("{who}", meeting.uploader)}` : ""}</p>
             {meeting.favorite && <span className="meeting-favorite-label"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>{t.dashListFavorite}</span>}
           </div>
@@ -159,20 +210,21 @@ function MeetingCard({ meeting, t, locale, timeZone, taskLabels, canEditTasks, o
           </div>
         </header>
 
-        {meeting.status === "PROCESSING" && <div className="meeting-processing" role="status" aria-busy="true"><span className="meeting-spinner" aria-hidden/><span>{t.analyzing}</span></div>}
+        {meeting.status === "PROCESSING" && <div className="meeting-processing" role="status" aria-busy="true"><span className="meeting-spinner" aria-hidden/><span>{meeting.processingStage === "transcribing" ? t.mdStageTranscribing : meeting.processingStage === "analyzing" ? t.mdStageAnalyzing : t.mdStageUploaded}</span></div>}
         {meeting.status === "ERROR" && <div className="meeting-error" role="alert"><span>{meeting.errorMessage}</span><RetryButton id={meeting.id} label={t.mdRetry}/></div>}
 
         {meeting.tags.length > 0 && <div className="meeting-card-tags">{meeting.tags.map((tag) => <span key={tag}>{tag}</span>)}</div>}
         {(meeting.summary || meeting.decisions.length > 0 || meeting.openQuestions.length > 0) && <div className="meeting-notes">
-          {meeting.summary && <section><h4>{t.summary}</h4><p>{meeting.summary}</p></section>}
-          {meeting.decisions.length > 0 && <section><h4>{t.decisions}</h4><ul>{meeting.decisions.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}</ul></section>}
+          {meeting.summary && <MeetingSummary text={meeting.summary} readMore={t.readMore} readLess={t.readLess} query={query} />}
+          {meeting.decisions.length > 0 && <section><h4>{t.keyPoints}</h4><ul>{meeting.decisions.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}</ul></section>}
           {meeting.openQuestions.length > 0 && <section><h4>{t.mdOpenQuestions}</h4><ul>{meeting.openQuestions.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}</ul></section>}
         </div>}
         {meeting.status === "DONE" && !meeting.summary && !meeting.transcript && <p className="meeting-no-notes">{meeting.errorCode === "NO_SPEECH" ? t.errorNoSpeech : t.mdNoSummary}</p>}
 
-        {meeting.audioUrl ? <div className="meeting-audio"><span>{t.audioPlayback}</span><audio ref={audioRef} controls preload="none" src={meeting.audioUrl}/></div> : <p className="meeting-audio-missing">{meeting.audioDeleted ? t.audioRemoved : t.audioUnavailable}</p>}
+        {meeting.audioUrl ? <div className="meeting-audio"><span>{t.audioPlayback}</span><AudioPlayer src={meeting.audioUrl} durationSec={meeting.durationSec} label={t.audioPlayback} audioRef={audioRef} waveformEnabled={featured} copy={{ playAudio:t.playAudio, pauseAudio:t.pauseAudio, seekAudio:t.seekAudio, audioVolume:t.audioVolume, audioSpeed:t.audioSpeed, audioUnavailable:t.audioUnavailable, audioSkipBack:t.audioSkipBack, audioSkipForward:t.audioSkipForward }} /></div> : <p className="meeting-audio-missing">{meeting.audioDeleted ? t.audioRemoved : t.audioUnavailable}</p>}
+        {!featured && meeting.audioUrl && <button type="button" className="meeting-compact-play" aria-label={compactPlaying ? t.pauseAudio : t.playAudio} title={compactPlaying ? t.pauseAudio : t.playAudio} onClick={() => { const player = audioRef.current; if (!player) return; if (player.paused) void player.play().then(() => setCompactPlaying(true)).catch(() => undefined); else { player.pause(); setCompactPlaying(false); } }}>{compactPlaying ? "Ⅱ" : "▶"}</button>}
 
-        {meeting.tasks.length > 0 && <section className="meeting-card-tasks"><h4>{t.tasks}</h4><ul>{meeting.tasks.map((task) => <TaskItem key={task.id} task={task} locale={locale} labels={taskLabels} readOnly={!canEditTasks}/>)}</ul></section>}
+        {meeting.tasks.length > 0 ? <section className="meeting-card-tasks"><h4>{t.tasks}</h4><ul>{meeting.tasks.slice(0, showAllTasks ? undefined : 3).map((task) => <TaskItem key={task.id} task={task} locale={locale} labels={taskLabels} readOnly={!canEditTasks}/>)}</ul>{meeting.tasks.length > 3 && <button type="button" className="task-more-button" aria-expanded={showAllTasks} onClick={() => setShowAllTasks((value) => !value)}>{showAllTasks ? t.showFewerTasks : t.showMoreTasks.replace("{count}", String(meeting.tasks.length - 3))}</button>}</section> : meeting.status === "DONE" ? <p className="meeting-empty-note">{t.noTasks}</p> : null}
 
         {meeting.transcript ? <details className="meeting-transcript">
           <summary>{t.mdTranscript}<span>{meeting.transcript.trim().split(/\s+/).length} {t.mdWords}</span></summary>
