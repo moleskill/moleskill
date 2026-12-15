@@ -1,236 +1,107 @@
 import Link from "next/link";
-import { ThemeToggle } from "@/components/theme-toggle";
-import { fluentEmoji } from "@/lib/fluent-emoji";
-import { RecordingSearch } from "./recording-search";
-import { MobileMenuToggle } from "./mobile-menu-toggle";
-import { FilterSubmit } from "./filter-submit";
-import { PageHeader } from "@/components/ui/app-components";
+import { ArrowUpRight, AudioLines, CalendarDays, Check, Clock3, ListTodo, Sparkles, Target } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { requireContext } from "@/lib/context";
-import { can } from "@/lib/permissions";
 import { getT } from "@/lib/i18n";
-import { admin } from "@/lib/supabase/admin";
-import { isStaleProcessing } from "@/lib/meetings";
-import { toTaskDto } from "@/lib/task-dto";
-import { taskLabels } from "@/lib/task-labels";
 import { getToday, getUserTz } from "@/lib/today";
-import { formatDate } from "@/lib/format-date";
 import { intlLocale } from "@/lib/locale";
-import { dateKeyInTimeZone, monthRangeInTimeZone, startOfDayInTimeZone } from "@/lib/timezone";
+import { dateKeyInTimeZone, startOfDayInTimeZone } from "@/lib/timezone";
+import { formatDate, formatTime } from "@/lib/format-date";
+import { formatDuration } from "@/lib/meeting-detail";
 import { displayTitle } from "@/lib/display-title";
-import { prioritizeDashboardActions, taskRelativeDateLabel } from "@/lib/dashboard-actions";
-import { transcriptSpeakerCodes } from "@/lib/meeting-detail";
 import { applySpeakerNames } from "@/lib/speaker-text";
-import { MeetingList } from "./meeting-list";
-import { Poll, TaskItem } from "./client";
+import { FREE_MINUTES, FREE_SECONDS, getQuotaUsedSeconds } from "@/lib/quota";
+import { admin } from "@/lib/supabase/admin";
+import { AudioPlayer } from "@/components/ui/audio-player";
+import { CopyButton, Poll } from "./client";
+import { PageHeader } from "@/components/ui/app-components";
 
-type PageProps = { searchParams: Promise<{ q?: string; fav?: string; tag?: string; period?: string; status?: string; view?: string }> };
-type Status = "DONE" | "PROCESSING" | "ERROR";
-
-const ERROR_KEYS: Record<string, string> = {
-  INVALID_AUDIO: "errorInvalidAudio",
-  NO_SPEECH: "errorNoSpeech",
-  RATE_LIMIT: "errorRateLimit",
-  STT_API_AUTH: "errorDeepgramAuth",
-  LLM_API_AUTH: "errorGroqAuth",
-  STT_API_KEY_MISSING: "errorDeepgramKey",
-  LLM_API_KEY_MISSING: "errorGroqKey",
-  NETWORK_ERROR: "errorNetwork",
-};
-
-const errorMessage = (code: string | null, t: Record<string, string>) => t[ERROR_KEYS[code ?? ""] ?? "errorProcessing"];
-
-/** Signs all audio URLs with one Storage call instead of one request per meeting. */
-async function signAudio(paths: string[]) {
-  const urls = new Map<string, string>();
-  if (!paths.length) return urls;
-  try {
-    const { data } = await admin().storage.from("meetings").createSignedUrls(paths, 60 * 60);
-    for (const item of data ?? []) if (item.path && item.signedUrl && !item.error) urls.set(item.path, item.signedUrl);
-  } catch (error) {
-    console.error("[dashboard] Could not sign audio URLs", error);
-  }
-  return urls;
-}
-
-export default async function Meetings({ searchParams }: PageProps) {
-  const ctx = await requireContext();
-  const { t, lang } = await getT();
-  const params = await searchParams;
-  const query = (params.q ?? "").trim().slice(0, 120);
-  const favoriteOnly = params.fav === "1";
-  const selectedTag = (params.tag ?? "").trim().slice(0, 32);
-  const period = params.period === "week" || params.period === "month" ? params.period : "all";
-  const selectedStatus = params.status === "ERROR" || params.status === "PROCESSING" ? params.status : params.status === "DONE" ? "DONE" : "";
-  const view = params.view === "grid" ? "grid" : "list";
-  const hasFilters = !!(query || favoriteOnly || selectedTag || period !== "all" || selectedStatus);
-  const today = await getToday();
-  const timeZone = await getUserTz();
-  const todayDate = new Date(`${today}T00:00:00.000Z`);
-  const weekDate = new Date(todayDate);
-  weekDate.setUTCDate(weekDate.getUTCDate() - ((weekDate.getUTCDay() + 6) % 7));
-  const monthRangeForFilter = period === "month" ? monthRangeInTimeZone(today.slice(0, 7), timeZone) : null;
-  const nextWeek = new Date(weekDate);
-  nextWeek.setUTCDate(nextWeek.getUTCDate() + 7);
-  const periodRange = period === "week"
-    ? { start: startOfDayInTimeZone(weekDate.toISOString().slice(0, 10), timeZone), end: startOfDayInTimeZone(nextWeek.toISOString().slice(0, 10), timeZone) }
-    : monthRangeForFilter;
-  const todayStart = new Date(`${today}T00:00:00.000Z`);
-  const meetingWhere = {
-    workspaceId: ctx.workspace.id,
-    ...(favoriteOnly ? { favorite: true } : {}),
-    ...(selectedStatus ? { status: selectedStatus as "DONE" | "ERROR" | "PROCESSING" } : {}),
-    ...(selectedTag ? { tags: { has: selectedTag } } : {}),
-    AND: [
-      ...(periodRange ? [{ OR: [{ recordedAt: { gte: periodRange.start, lt: periodRange.end } }, { recordedAt: null, createdAt: { gte: periodRange.start, lt: periodRange.end } }] }] : []),
-      ...(query ? [{ OR: [
-        { title: { contains: query, mode: "insensitive" as const } },
-        { summary: { contains: query, mode: "insensitive" as const } },
-        { transcript: { contains: query, mode: "insensitive" as const } },
-      ] }] : []),
-    ],
-  };
-
-  const [tagRows, meetings, foundMeetingCount] = await Promise.all([
-    prisma.meeting.findMany({ where: { workspaceId: ctx.workspace.id, NOT: { tags: { isEmpty: true } } }, select: { tags: true } }),
-    prisma.meeting.findMany({
-      where: meetingWhere,
-      orderBy: { createdAt: "desc" },
-      take: 50,
-      include: { tasks: { orderBy: [{ done: "asc" }, { dueDate: "asc" }] } },
-    }),
-    prisma.meeting.count({ where: meetingWhere }),
-  ]);
-  const allTags = [...new Set<string>(tagRows.flatMap((x: { tags: string[] }) => x.tags))].sort((a, b) => a.localeCompare(b));
-  const [meetingCount, openTaskCount, overdueTaskCount, actionTasks, actionMeetings] = await Promise.all([
+export default async function DashboardHome() {
+  const [ctx, { t, lang }, today, timeZone] = await Promise.all([requireContext(), getT(), getToday(), getUserTz()]);
+  const locale = intlLocale(lang);
+  const todayStart = startOfDayInTimeZone(today, timeZone);
+  const weekStartDate = new Date(`${today}T12:00:00.000Z`);
+  weekStartDate.setUTCDate(weekStartDate.getUTCDate() - 6);
+  const weekStart = startOfDayInTimeZone(weekStartDate.toISOString().slice(0, 10), timeZone);
+  const [meetingCount, openTaskCount, doneTaskCount, overdueCount, upcomingTasks, recentMeetings, quotaUsedSeconds, weekMeetings, weekTasks] = await Promise.all([
     prisma.meeting.count({ where: { workspaceId: ctx.workspace.id } }),
     prisma.task.count({ where: { workspaceId: ctx.workspace.id, done: false } }),
+    prisma.task.count({ where: { workspaceId: ctx.workspace.id, done: true, updatedAt: { gte: weekStart } } }),
     prisma.task.count({ where: { workspaceId: ctx.workspace.id, done: false, dueDate: { lt: todayStart } } }),
-    prisma.task.findMany({ where: { workspaceId: ctx.workspace.id, done: false }, include: { meeting: { select: { id: true, title: true, recordedAt: true, createdAt: true, speakerNames: true } } }, orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }] }),
-    prisma.meeting.findMany({ where: { workspaceId: ctx.workspace.id, OR: [{ status: "PROCESSING" }, { status: "ERROR" }, { status: "DONE", transcript: { not: null } }] }, select: { id: true, title: true, status: true, error: true, updatedAt: true, createdAt: true, recordedAt: true, transcript: true, speakerNames: true }, orderBy: { createdAt: "desc" } }),
-  ]);
-  const audioUrls = await signAudio(meetings.filter((m) => !m.audioDeletedAt).map((m) => m.audioPath));
-
-  const locale = intlLocale(lang);
-  const overduePlural = new Intl.PluralRules(locale).select(overdueTaskCount);
-  const overdueLabel = overduePlural === "zero" ? t.dashOverdueZero : overduePlural === "one" ? t.dashOverdueOne : overduePlural === "few" ? t.dashOverdueFew : t.dashOverdueMany;
-  const labels = taskLabels(t);
-  const canCreate = can(ctx.role, "meeting.create");
-  const canEditTasks = can(ctx.role, "task.edit");
-  // In a shared workspace each meeting shows who uploaded it (member emails are snapshotted at join time).
-  const uploaderNames = new Map<string, string>();
-  if (!ctx.workspace.personal) {
-    const members = await prisma.workspaceMember.findMany({ where: { workspaceId: ctx.workspace.id }, select: { userId: true, email: true } });
-    for (const mem of members) if (mem.email) uploaderNames.set(mem.userId, mem.email.split("@")[0]);
+    prisma.task.findMany({ where: { workspaceId: ctx.workspace.id, done: false, OR: [{ dueDate: { gte: todayStart } }, { dueDate: null }] }, orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { updatedAt: "desc" }], take: 5, include: { meeting: { select: { id: true, title: true, recordedAt: true, createdAt: true, speakerNames: true } } } }),
+    prisma.meeting.findMany({ where: { workspaceId: ctx.workspace.id, OR: [{ seriesId: null }, { partNo: 1 }] }, orderBy: { createdAt: "desc" }, take: 3, include: { tasks: { orderBy: [{ done: "asc" }, { dueDate: "asc" }], take: 4 } } }),
+    getQuotaUsedSeconds(ctx.user.id),
+    prisma.meeting.findMany({ where: { workspaceId: ctx.workspace.id, createdAt: { gte: weekStart } }, select: { createdAt: true, durationSec: true } }),
+    prisma.task.count({ where: { workspaceId: ctx.workspace.id, updatedAt: { gte: weekStart }, done: true } }),
+  ] as const);
+  const paths = recentMeetings.filter((m) => !m.audioDeletedAt).map((m) => m.audioPath);
+  const signed = new Map<string, string>();
+  if (paths.length) {
+    try { const { data } = await admin().storage.from("meetings").createSignedUrls(paths, 3600); for (const item of data ?? []) if (item.path && item.signedUrl && !item.error) signed.set(item.path, item.signedUrl); }
+    catch (error) { console.error("[dashboard] Could not sign audio URLs", error); }
   }
-  const localMonth = dateKeyInTimeZone(new Date(), timeZone).slice(0, 7);
-  const monthRange = monthRangeInTimeZone(localMonth, timeZone);
-  const monthMeetings = monthRange ? await prisma.meeting.count({ where: { workspaceId: ctx.workspace.id, OR: [{ recordedAt: { gte: monthRange.start, lt: monthRange.end } }, { recordedAt: null, createdAt: { gte: monthRange.start, lt: monthRange.end } }] } }) : meetingCount;
-  // Due dates are plain calendar dates stored at UTC midnight; format them in UTC so they never shift a day.
-  const fmtDue = (d: Date) => formatDate(d, locale, "UTC", { day: "numeric", month: "long" });
-  const rows = meetings.map((m) => {
-    const stuck = isStaleProcessing(m.status, m.updatedAt);
-    return { ...m, view: (stuck ? "ERROR" : m.status) as Status, errorCode: stuck ? "PROCESSING_FAILED" : m.error };
-  });
-  const meetingCards = rows.map((m) => {
-    const own = m.userId === ctx.user.id;
-    return {
-      id: m.id, seriesId: m.seriesId, title: m.title, createdAt: m.createdAt.toISOString(), recordedAt: m.recordedAt?.toISOString() ?? null, updatedAt: m.updatedAt.toISOString(),
-      status: m.view, errorCode: m.errorCode, errorMessage: errorMessage(m.errorCode, t), summary: m.summary ? applySpeakerNames(m.summary, m.speakerNames as Record<string, string> | null, lang) : null,
-      processingStage: m.processingStage,
-      decisions: m.decisions, openQuestions: m.openQuestions, tasks: m.tasks.map(toTaskDto), tags: m.tags, favorite: m.favorite,
-      transcript: m.transcript, transcriptRu: m.transcriptRu, audioUrl: audioUrls.get(m.audioPath) ?? null,
-      speakerNames: m.speakerNames as Record<string, string> | null,
-      audioDeleted: !!m.audioDeletedAt, durationSec: m.durationSec, canEdit: can(ctx.role, "meeting.edit", { own }),
-      canDelete: can(ctx.role, "meeting.delete", { own }), uploader: uploaderNames.get(m.userId) ?? null,
-    };
-  });
-  const highPriority: { kind: "processing" | "error" | "speakers"; meeting: (typeof actionMeetings)[number] }[] = [];
-  for (const meeting of actionMeetings) {
-    if (isStaleProcessing(meeting.status, meeting.updatedAt) || meeting.status === "ERROR") highPriority.push({ kind: "error", meeting });
-    else if (meeting.status === "PROCESSING") highPriority.push({ kind: "processing", meeting });
-    else if (meeting.transcript && transcriptSpeakerCodes(meeting.transcript).length >= 2 && meeting.speakerNames === null) highPriority.push({ kind: "speakers", meeting });
-  }
-  const highPriorityOrder = { processing: 0, error: 1, speakers: 2 };
-  highPriority.sort((a, b) => highPriorityOrder[a.kind] - highPriorityOrder[b.kind]);
-  const prioritizedActions = prioritizeDashboardActions(highPriority, actionTasks, today);
-  const visibleHigh = prioritizedActions.items.filter((item) => item.kind !== "task");
-  const visibleTasks = prioritizedActions.items.flatMap((item) => item.kind === "task" ? [item.item] : []);
-  const remainingActions = prioritizedActions.remainingCount;
-  const relativeLabels = { overdue: t.dashRelativeOverdue, today: t.dashRelativeToday, tomorrow: t.dashRelativeTomorrow, inDays: t.dashRelativeInDays, unclear: t.dashRelativeUnclear, noDue: t.dashRelativeNoDue };
-  const taskGroupTitles = { overdue: t.dashGroupOverdue, today: t.dashGroupToday, week: t.dashGroupWeek, later: t.dashGroupLater, unclear: t.dashGroupLater };
-  return (
-    <>
-      <div className="recordings-topbar"><MobileMenuToggle label={t.navLabel}/><span className="recordings-topbar-spacer"/><div><ThemeToggle label={t.theme}/><span className="header-profile-avatar" aria-hidden="true">{ctx.user.email.slice(0,1).toUpperCase()}</span></div></div>
-      <PageHeader title={t.dashWelcomeFallback} subtitle={t.dashWelcomeSubtitle} action={canCreate && <Link href="/dashboard/new" className="new-meeting-jump">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-            {t.newMeeting}
-          </Link>} />
-      <div className="dashboard-overview" aria-label={lang === "ru" ? "Обзор рабочего пространства" : "Workspace overview"}>
-        <div className="dashboard-stats">
-          <Link href="/dashboard" className="overview-card">
-            <img src={fluentEmoji.meetings} alt="" width="56" height="56" />
-            <strong>{monthMeetings}</strong><span>{t.dashMonthMeetings}</span>
-          </Link>
-          <Link href="/dashboard/tasks" className="overview-card">
-            <img src={fluentEmoji.tasks} alt="" width="56" height="56" />
-            <strong>{openTaskCount}</strong><span>{t.dashOpenTasks}</span>
-          </Link>
-          <Link href="/dashboard/tasks" className="overview-card" data-alert={overdueTaskCount > 0 || undefined}>
-            <img src={fluentEmoji.overdue} alt="" width="56" height="56" />
-            <strong>{overdueTaskCount}</strong><span>{overdueLabel}</span>
-          </Link>
+  const quotaRemaining = Math.floor(Math.max(0, FREE_SECONDS - quotaUsedSeconds) / 60);
+  const quotaPercent = Math.min(100, quotaUsedSeconds / FREE_SECONDS * 100);
+  const days = Array.from({ length: 7 }, (_, i) => { const d = new Date(`${weekStartDate.toISOString().slice(0, 10)}T12:00:00.000Z`); d.setUTCDate(d.getUTCDate() + i); const key = d.toISOString().slice(0, 10); return { key, label: new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" }).format(d), seconds: weekMeetings.filter((m) => dateKeyInTimeZone(m.createdAt, timeZone) === key).reduce((sum, m) => sum + (m.durationSec ?? 0), 0) }; });
+  const maxSeconds = Math.max(60, ...days.map((d) => d.seconds));
+  const weeklyMinutes = Math.ceil(days.reduce((sum, d) => sum + d.seconds, 0) / 60);
+  const playerCopy = { playAudio: t.playAudio, pauseAudio: t.pauseAudio, seekAudio: t.seekAudio, audioVolume: t.audioVolume, audioSpeed: t.audioSpeed, audioUnavailable: t.audioUnavailable, audioSkipBack: t.audioSkipBack, audioSkipForward: t.audioSkipForward };
+  const summaryText = (meeting: (typeof recentMeetings)[number]) => [
+    displayTitle(meeting.title, meeting.recordedAt ?? meeting.createdAt, lang, timeZone),
+    meeting.summary ? `${t.summary}\n${applySpeakerNames(meeting.summary, meeting.speakerNames as Record<string, string> | null, lang)}` : "",
+    meeting.decisions.length ? `${t.homeDecisions}\n${meeting.decisions.map((x) => `• ${x}`).join("\n")}` : "",
+    meeting.openQuestions.length ? `${t.mdOpenQuestions}\n${meeting.openQuestions.map((x) => `• ${x}`).join("\n")}` : "",
+    meeting.tasks.length ? `${t.homeTasks}\n${meeting.tasks.map((task) => `• ${task.title}${task.owner ? ` · ${task.owner}` : ""}${task.dueDate ? ` · ${formatDate(task.dueDate, locale, "UTC", { day: "numeric", month: "short" })}` : ""}${task.done ? ` · ${t.statusDone}` : ""}`).join("\n")}` : "",
+  ].filter(Boolean).join("\n\n");
+  return <div className="home-dashboard"><Poll active={recentMeetings.some((meeting) => meeting.status === "PROCESSING")} />
+    <PageHeader title={t.dashWelcomeFallback} subtitle={t.dashWelcomeSubtitle} />
+    <section className="home-hero">
+      <div className="home-hero-copy"><span className="home-eyebrow"><Sparkles size={15} /> MoleSkill workspace</span><h1>{t.homeTitle}</h1><p>{t.homeSub}</p><Link href="/dashboard/new" className="home-hero-link"><AudioLines size={17} />{t.homeAskCta}<ArrowUpRight size={16} /></Link></div>
+      <div className="home-limit-card">
+        <div className="home-limit-top"><span className="home-limit-icon"><Clock3 size={19} /></span><span>{t.quotaTitle}</span><Link href="/pricing" aria-label={t.quotaPricing}><ArrowUpRight size={17} /></Link></div>
+        <div className="home-quota-viz">
+          <div className="home-quota-ring" role="meter" aria-label={t.quotaTitle} aria-valuemin={0} aria-valuemax={FREE_MINUTES} aria-valuenow={Math.min(FREE_MINUTES, Math.ceil(quotaUsedSeconds / 60))} style={{ background: `conic-gradient(#7653e8 ${quotaPercent}%, #e9e5f1 ${quotaPercent}% 100%)` }}>
+            <span className="home-quota-center"><strong>{quotaRemaining}</strong><small>{t.quotaAvailable}</small></span>
+          </div>
+          <div className="home-quota-legend">
+            <span><i className="is-used" /><span><small>{t.quotaUsed}</small><strong>{Math.ceil(quotaUsedSeconds / 60)} {t.minutes}</strong></span></span>
+            <span><i className="is-available" /><span><small>{t.quotaAvailable}</small><strong>{quotaRemaining} {t.minutes}</strong></span></span>
+            <small className="home-quota-total">{t.quotaOf}</small>
+          </div>
         </div>
-
+        <span className="home-limit-note">{t.homePricingNote}</span>
       </div>
-
-      <div className="meeting-list-toolbar">
-        <div>
-          <h2 className="sr-only">{t.dashRecent}</h2>
-        </div>
-        <form method="get" className="dashboard-filter-form">
-          <select className="input w-auto" name="status" defaultValue={selectedStatus} aria-label={t.dashAllRecords}><option value="">{t.dashAllRecords}</option><option value="DONE">{t.statusDone}</option><option value="PROCESSING">{t.statusProcessing}</option><option value="ERROR">{t.statusError}</option></select>
-          <select className="input w-auto" name="period" defaultValue={period} aria-label={t.recordPeriod}><option value="all">{t.periodAll}</option><option value="week">{t.periodWeek}</option><option value="month">{t.periodMonth}</option></select>
-          <RecordingSearch value={query} placeholder={t.dashListSearch} label={t.dashListSearch} clearLabel={t.clearSearch} />
-          <input type="hidden" name="view" value={view} />
-          {allTags.length > 0 && (
-            <details className="filter-tags"><summary aria-label={t.dashListTags} title={t.dashListTags}>◆</summary><select name="tag" defaultValue={selectedTag} aria-label={t.dashListTags}><option value="">{t.dashListAllTags}</option>{allTags.map((tag) => <option key={tag} value={tag}>{tag}</option>)}</select></details>
-          )}
-          <label className="filter-favorite" aria-label={t.dashListFavorites} title={t.dashListFavorites}>
-            <input type="checkbox" name="fav" value="1" defaultChecked={favoriteOnly} />
-            <span aria-hidden="true">{favoriteOnly ? "★" : "☆"}</span>
-          </label>
-          <Link className="filter-view-button filter-view-grid" href={{ pathname: "/dashboard", query: { ...(query ? { q: query } : {}), ...(favoriteOnly ? { fav: "1" } : {}), ...(selectedTag ? { tag: selectedTag } : {}), ...(period !== "all" ? { period } : {}), ...(selectedStatus ? { status: selectedStatus } : {}), view: "grid" } }} aria-label={t.recordGrid} title={t.recordGrid} aria-pressed={view === "grid"}>▦</Link>
-          <Link className="filter-view-button filter-view-list" href={{ pathname: "/dashboard", query: { ...(query ? { q: query } : {}), ...(favoriteOnly ? { fav: "1" } : {}), ...(selectedTag ? { tag: selectedTag } : {}), ...(period !== "all" ? { period } : {}), ...(selectedStatus ? { status: selectedStatus } : {}), view: "list" } }} aria-label={t.recordList} title={t.recordList} aria-pressed={view === "list"}>☷</Link>
-        </form>
-        <FilterSubmit />
-        {hasFilters && <div className="filter-results"><span aria-live="polite">{t.dashMatches.replace("{count}", String(foundMeetingCount))}</span><Link href="/dashboard" className="filter-reset">{t.resetFilters}</Link></div>}
-      </div>
-      <Poll active={rows.some((m) => m.view === "PROCESSING")} />
-
-      <div className="meeting-view-switch" role="group" aria-label={t.recordList}>
-        <Link href={`/dashboard?${new URLSearchParams({ ...(query ? { q: query } : {}), ...(favoriteOnly ? { fav: "1" } : {}), ...(selectedTag ? { tag: selectedTag } : {}), ...(period !== "all" ? { period } : {}), ...(selectedStatus ? { status: selectedStatus } : {}), view: "list" })}`} aria-pressed={view === "list"}>{t.recordList}</Link>
-        <Link href={`/dashboard?${new URLSearchParams({ ...(query ? { q: query } : {}), ...(favoriteOnly ? { fav: "1" } : {}), ...(selectedTag ? { tag: selectedTag } : {}), ...(period !== "all" ? { period } : {}), ...(selectedStatus ? { status: selectedStatus } : {}), view: "grid" })}`} aria-pressed={view === "grid"}>{t.recordGrid}</Link>
-      </div>
-      <MeetingList key={meetingCards.map((meeting) => `${meeting.id}:${meeting.updatedAt}:${meeting.tasks.map((task) => `${task.id}:${task.updatedAt}`).join(",")}`).join("|")} initialMeetings={meetingCards} t={t} locale={locale} timeZone={timeZone} taskLabels={labels} canEditTasks={canEditTasks} canCreate={canCreate} hasFilters={hasFilters} view={view} query={query} />
-
-      {(visibleHigh.length > 0 || visibleTasks.length > 0) && <div className="dashboard-what-now" aria-label={lang === "ru" ? "Что сделать сейчас" : "What to do now"}>
-        <h3 className="text-sm font-medium mb-2">{t.dashWhatNow}</h3>
-        <p className="text-xs text-muted">{t.dashWhatNowSub}</p>
-        {visibleHigh.map(({ kind, meeting }) => <Link key={`${kind}-${meeting.id}`} href={`/dashboard/meetings/${meeting.id}`} className="mt-3 block rounded-xl border border-line p-3 text-sm hover:border-accent/50"><span className="font-medium">{kind === "processing" ? t.statusProcessing : kind === "error" ? t.statusError : t.mdWhoIsWho}</span><span className="ml-2 text-muted">{displayTitle(meeting.title, meeting.recordedAt ?? meeting.createdAt, lang, timeZone)}</span></Link>)}
-        {(["overdue", "today", "week", "later", "unclear"] as const).map((group) => {
-          const items = visibleTasks.filter((item) => item.group === group);
-          if (!items.length) return null;
-          return <section key={group} className="mt-3"><h4 className="text-xs font-semibold text-muted">{taskGroupTitles[group]}</h4><ul className="app-panel mt-1 divide-y divide-line/80 px-3">{items.map(({ task, dateKind, daysFromToday }) => {
-            const dueIso = task.dueDate ? task.dueDate.toISOString().slice(0, 10) : undefined;
-            const relativeDue = taskRelativeDateLabel(dateKind, daysFromToday ?? 0, relativeLabels, (iso) => fmtDue(new Date(`${iso}T00:00:00Z`)), dueIso);
-            return <TaskItem key={task.id} task={toTaskDto(task)} locale={locale} labels={labels} context={displayTitle(task.meeting.title, task.meeting.recordedAt ?? task.meeting.createdAt, lang, timeZone)} contextHref={`/dashboard/meetings/${task.meeting.id}`} relativeDue={relativeDue} readOnly={!canEditTasks} />;
-          })}</ul></section>;
-        })}
-        {remainingActions > 0 && <Link className="mt-3 inline-block text-sm text-accent hover:underline" href="/dashboard/tasks">{t.dashMore.replace("{count}", String(remainingActions))}</Link>}
-        {visibleTasks.length > 0 && <Link className="mt-3 inline-block text-sm text-accent hover:underline" href="/dashboard/tasks">{t.tasks}</Link>}
-      </div>}
-
-    </>
-  );
+      <div className="home-orb home-orb-one" /><div className="home-orb home-orb-two" />
+    </section>
+    <section className="home-stat-grid" aria-label={t.homeStatsTitle}>
+      <Link href="/dashboard/meetings" className="home-stat-card"><span className="home-stat-icon tone-violet"><AudioLines size={19} /></span><span><strong>{meetingCount}</strong><small>{t.navMeetings}</small></span><ArrowUpRight size={17} /></Link>
+      <Link href="/dashboard/tasks?filter=open" className="home-stat-card"><span className="home-stat-icon tone-cyan"><ListTodo size={19} /></span><span><strong>{openTaskCount}</strong><small>{t.homeOpenTasks}</small></span><ArrowUpRight size={17} /></Link>
+      <Link href="/dashboard/tasks?filter=overdue" className="home-stat-card" data-alert={overdueCount > 0 || undefined}><span className="home-stat-icon tone-orange"><Target size={19} /></span><span><strong>{overdueCount}</strong><small>{t.homeOverdue}</small></span><ArrowUpRight size={17} /></Link>
+      <Link href="/dashboard/tasks?filter=done" className="home-stat-card"><span className="home-stat-icon tone-teal"><Check size={19} /></span><span><strong>{doneTaskCount}</strong><small>{t.homeDoneWeek}</small></span><ArrowUpRight size={17} /></Link>
+    </section>
+    <div className="home-content-grid">
+      <section className="home-panel home-week-panel"><div className="home-section-heading"><div><span className="home-kicker">{t.homeThisWeek}</span><h2>{t.usageHeading}</h2><p className="home-usage-sub">{t.usageSub}</p></div><Link href="/dashboard/analytics" aria-label={t.homeSeeAnalytics}><ArrowUpRight size={18} /></Link></div>
+        <div className="home-week-summary"><strong>{weeklyMinutes}<small> {t.minutes}</small></strong><span>{t.homeAudioProcessed}</span><span className="home-week-tasks"><Check size={15} />{weekTasks} {t.homeTasksCompleted}</span></div>
+        {weekMeetings.length ? <div className="home-chart" aria-label={`${weeklyMinutes} ${t.minutes}`} role="img">{days.map((d) => <div className="home-chart-day" key={d.key}><div className="home-chart-track"><i style={{ height: `${d.seconds ? Math.max(7, d.seconds / maxSeconds * 100) : 3}%` }} /></div><span>{d.label}</span></div>)}</div> : <div className="home-usage-empty">{t.usageEmpty}</div>}
+      </section>
+      <section className="home-panel home-tasks-panel"><div className="home-section-heading"><div><span className="home-kicker">{t.homeNextUp}</span><h2>{t.navTasks}</h2></div><Link href="/dashboard/tasks" className="home-text-link">{t.homeViewAll}<ArrowUpRight size={15} /></Link></div>
+        {upcomingTasks.length ? <ul className="home-task-list">{upcomingTasks.map((task) => <li key={task.id}><span className="home-task-check" /><span className="home-task-body"><strong>{applySpeakerNames(task.title, task.meeting.speakerNames as Record<string, string> | null, lang)}</strong><small><Link href={`/dashboard/meetings/${task.meeting.id}`}>{displayTitle(task.meeting.title, task.meeting.recordedAt ?? task.meeting.createdAt, lang, timeZone)}</Link>{task.owner ? ` · ${task.owner}` : ""}</small></span><span className="home-task-due">{task.dueDate ? formatDate(task.dueDate, locale, "UTC", { day: "numeric", month: "short" }) : t.noDue}</span></li>)}</ul> : <div className="home-empty"><CalendarDays size={23} /><p>{t.homeNoTasks}</p></div>}
+      </section>
+      <section className="home-panel home-recordings-panel"><div className="home-section-heading"><div><span className="home-kicker">{t.homeRecentlyCaptured}</span><h2>{t.navMeetings}</h2></div><Link href="/dashboard/meetings" className="home-text-link">{t.homeViewAll}<ArrowUpRight size={15} /></Link></div>
+        {recentMeetings.length ? <div className="home-recording-list">{recentMeetings.map((meeting) => { const date = meeting.recordedAt ?? meeting.createdAt; const names = meeting.speakerNames && typeof meeting.speakerNames === "object" && !Array.isArray(meeting.speakerNames) ? Object.values(meeting.speakerNames as Record<string, string>).filter(Boolean) : []; return <article className="home-recording-card" key={meeting.id}>
+          <Link href={`/dashboard/meetings/${meeting.id}`} className="home-recording-cover" aria-label={t.homeOpenRecording}><AudioLines size={23} /><span className="cover-wave" /></Link>
+          <div className="home-recording-main"><div className="home-recording-heading"><div><span className="home-kicker">{formatDate(date, locale, timeZone, { day: "numeric", month: "short", year: "numeric" })} · {formatTime(date, locale, timeZone)}</span><h3><Link href={`/dashboard/meetings/${meeting.id}`}>{displayTitle(meeting.title, date, lang, timeZone)}</Link></h3></div><span className={`home-status ${meeting.status.toLowerCase()}`}>{meeting.status === "DONE" ? t.statusDone : meeting.status === "ERROR" ? t.statusError : t.statusProcessing}</span></div>
+            {meeting.summary ? <><p className="home-recording-summary">{applySpeakerNames(meeting.summary, meeting.speakerNames as Record<string, string> | null, lang)}</p><details className="home-summary-details"><summary>{t.summary}<span>{t.homeExpand}</span></summary><p className="home-full-summary">{applySpeakerNames(meeting.summary, meeting.speakerNames as Record<string, string> | null, lang)}</p></details></> : <p className="home-recording-summary">{t.dashListNoSummary}</p>}
+            <div className="home-recording-meta"><span><Clock3 size={14} />{formatDuration(meeting.durationSec) ?? "—"}</span><span className="home-participant-stack" aria-label={t.homeParticipants}>{names.slice(0, 3).map((name, i) => <i key={`${name}-${i}`} title={name}>{name.slice(0, 1).toUpperCase()}</i>)}<small>{names.length ? names.join(", ") : t.homeParticipantsPending}</small></span>{meeting.tags.slice(0, 2).map((tag) => <span className="home-tag" key={tag}>{tag}</span>)}</div>
+            {signed.get(meeting.audioPath) && <AudioPlayer src={signed.get(meeting.audioPath)!} durationSec={meeting.durationSec} label={t.audioPlayback} copy={playerCopy} />}
+            {!!meeting.decisions.length && <details className="home-summary-details"><summary>{t.homeDecisions} <span>{meeting.decisions.length}</span></summary><ul>{meeting.decisions.map((decision, i) => <li key={`${i}-${decision}`}>{decision}</li>)}</ul></details>}
+            {!!meeting.openQuestions.length && <details className="home-summary-details"><summary>{t.mdOpenQuestions} <span>{meeting.openQuestions.length}</span></summary><ul>{meeting.openQuestions.map((question, i) => <li key={`${i}-${question}`}>{question}</li>)}</ul></details>}
+            {meeting.tasks.length > 0 && <details className="home-summary-details"><summary>{t.homeTasks} <span>{meeting.tasks.length}</span></summary><ul>{meeting.tasks.map((task) => <li key={task.id}><span>{task.title}</span>{task.owner ? ` · ${task.owner}` : ""}{task.dueDate ? ` · ${formatDate(task.dueDate, locale, "UTC", { day: "numeric", month: "short" })}` : ""}{task.done ? ` · ${t.statusDone}` : ""}</li>)}</ul></details>}
+            <div className="home-recording-actions"><Link href={`/dashboard/meetings/${meeting.id}`}>{t.homeOpenRecording}<ArrowUpRight size={15} /></Link>{summaryText(meeting) && <CopyButton text={summaryText(meeting)} label={t.copy} done={t.mdCopied} />}</div>
+          </div>
+        </article>; })}</div> : <div className="home-empty"><AudioLines size={24} /><p>{t.dashListEmptyHint}</p><Link href="/dashboard/new">{t.newMeeting}<ArrowUpRight size={15} /></Link></div>}
+      </section>
+      <section className="home-panel home-calendar-panel"><div className="home-section-heading"><div><span className="home-kicker">{t.homePlan}</span><h2>{t.navCalendar}</h2></div><Link href="/dashboard/calendar" aria-label={t.homeViewCalendar}><ArrowUpRight size={18} /></Link></div><Link href="/dashboard/calendar" className="home-calendar-link"><CalendarDays size={22} /><span><strong>{formatDate(new Date(`${today}T12:00:00.000Z`), locale, "UTC", { weekday: "long", day: "numeric", month: "long" })}</strong><small>{t.homeCalendarHint}</small></span><ArrowUpRight size={17} /></Link><div className="home-mini-calendar">{days.map((day) => { const meetingsOnDay = weekMeetings.filter((meeting) => dateKeyInTimeZone(meeting.createdAt, timeZone) === day.key).length; const tasksOnDay = upcomingTasks.filter((task) => task.dueDate && task.dueDate.toISOString().slice(0, 10) === day.key).length; const date = new Date(`${day.key}T12:00:00.000Z`); return <Link key={day.key} href="/dashboard/calendar" className={day.key === today ? "is-today" : ""} aria-label={`${formatDate(date, locale, "UTC", { weekday: "long", day: "numeric", month: "long" })}${meetingsOnDay + tasksOnDay ? ` · ${meetingsOnDay + tasksOnDay}` : ""}`}><span>{day.label.slice(0, 2)}</span><strong>{date.getUTCDate()}</strong><i data-active={meetingsOnDay + tasksOnDay > 0 || undefined} /></Link>; })}</div><Link href="/dashboard/assistant" className="home-ai-link"><span className="home-ai-icon"><Sparkles size={19} /></span><span><strong>MoleSkill AI</strong><small>{t.homeAiHint}</small></span><ArrowUpRight size={17} /></Link></section>
+    </div>
+  </div>;
 }

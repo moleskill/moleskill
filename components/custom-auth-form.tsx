@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useSearchParams } from "next/navigation";
+import { Eye, EyeOff } from "lucide-react";
 
 type Language = "ru" | "en";
 type Props = { mode: "login" | "register"; lang: Language; termsText: string; termsUrl: string; googleEnabled: boolean };
@@ -15,6 +16,7 @@ const copy = {
     noAccount: "Нет аккаунта?", haveAccount: "Уже есть аккаунт?", register: "Зарегистрироваться", login: "Войти",
     forgot: "Забыли пароль?", resetTitle: "Восстановление пароля", back: "Назад ко входу", wait: "Подождите…", or: "или",
     google: "Продолжить с Google", welcome: "С возвращением", create: "Создайте аккаунт", hint: "Продолжите работу в своём пространстве MoleSkill.",
+    freeAllowance: "После регистрации вам будут доступны 120 бесплатных минут обработки аудио.",
     passwordHint: "Не меньше 8 символов.", loading: "Загрузка",
     showPassword: "Показать пароль", hidePassword: "Скрыть пароль",
     errors: {
@@ -35,6 +37,7 @@ const copy = {
     noAccount: "Don't have an account?", haveAccount: "Already have an account?", register: "Sign up", login: "Sign in",
     forgot: "Forgot password?", resetTitle: "Reset your password", back: "Back to sign in", wait: "Please wait…", or: "or",
     google: "Continue with Google", welcome: "Welcome back", create: "Create your account", hint: "Continue to your MoleSkill workspace.",
+    freeAllowance: "Get 120 free audio processing minutes after creating your account.",
     passwordHint: "At least 8 characters.", loading: "Loading",
     showPassword: "Show password", hidePassword: "Hide password",
     errors: {
@@ -73,6 +76,8 @@ export function CustomAuthForm({ mode, lang, termsText, termsUrl, googleEnabled 
   const searchParams = useSearchParams();
   const text = copy[lang];
   const returnTo = searchParams.get("redirect_url");
+  const googleErrorCode = searchParams.get("error");
+  const googleError = googleErrorCode && googleErrorCode in text.errors ? text.errors[googleErrorCode as keyof typeof text.errors] : "";
   const [stage, setStage] = useState<Stage>("credentials");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -81,12 +86,8 @@ export function CustomAuthForm({ mode, lang, termsText, termsUrl, googleEnabled 
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [dismissGoogleError, setDismissGoogleError] = useState(false);
   const [cooldown, setCooldown] = useState(0);
-
-  useEffect(() => {
-    const fromGoogle = searchParams.get("error");
-    if (fromGoogle && fromGoogle in text.errors) setError(text.errors[fromGoogle as keyof typeof text.errors]);
-  }, [searchParams, text]);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -96,9 +97,15 @@ export function CustomAuthForm({ mode, lang, termsText, termsUrl, googleEnabled 
 
   const fail = (key?: string) => setError(text.errors[(key ?? "generic") as keyof typeof text.errors] ?? text.errors.generic);
   const done = () => window.location.assign(safeReturnTo(returnTo, "/dashboard")); // a full load, so the server sees the new cookie
+  function startGoogleSignIn() {
+    if (mode === "register" && !accepted) return fail("terms_required");
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- OAuth must start as a full document navigation.
+    window.location.href = googleHref;
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setError("");
+    setDismissGoogleError(true);
     if (busy) return;
     if (mode === "register" && stage === "credentials" && !accepted) return fail("terms_required");
     setBusy(true);
@@ -141,15 +148,16 @@ export function CustomAuthForm({ mode, lang, termsText, termsUrl, googleEnabled 
       <p className="custom-auth-eyebrow">MOLESKILL</p>
       <h2 className="custom-auth-title">{title}</h2>
       <p className="custom-auth-subtitle">{verification ? `${text.codeSent} ${email}` : isForgot ? text.resetTitle : text.hint}</p>
+      {mode === "register" && stage === "credentials" && <p className="custom-auth-free-note">{text.freeAllowance}</p>}
       <form className="custom-auth-form" onSubmit={submit}>
         {showEmail && <label className="custom-auth-field"><span>{text.email}</span><input className="input" type="email" name="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>}
         {verification && <label className="custom-auth-field"><span>{text.code}</span><input className="input" type="text" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 \-]*" maxLength={9} required autoFocus value={code} onChange={(event) => setCode(event.target.value)} /></label>}
-        {showPassword && <label className="custom-auth-field"><span>{stage === "forgot-reset" ? text.newPassword : text.password}</span><span className="auth-password-wrap"><input className="input" type={passwordVisible ? "text" : "password"} name="password" autoComplete={stage === "credentials" && mode === "login" ? "current-password" : "new-password"} required minLength={stage === "credentials" && mode === "login" ? undefined : 8} maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} /><button type="button" className="auth-password-toggle" aria-label={passwordVisible ? text.hidePassword : text.showPassword} title={passwordVisible ? text.hidePassword : text.showPassword} onClick={() => setPasswordVisible((value) => !value)}>{passwordVisible ? "◉" : "◎"}</button></span>{(mode === "register" || stage === "forgot-reset") && <small className="text-xs text-muted">{text.passwordHint}</small>}</label>}
+        {showPassword && <label className="custom-auth-field"><span>{stage === "forgot-reset" ? text.newPassword : text.password}</span><span className="auth-password-wrap"><input className="input" type={passwordVisible ? "text" : "password"} name="password" autoComplete={stage === "credentials" && mode === "login" ? "current-password" : "new-password"} required minLength={stage === "credentials" && mode === "login" ? undefined : 8} maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} /><button type="button" className="auth-password-toggle" aria-label={passwordVisible ? text.hidePassword : text.showPassword} title={passwordVisible ? text.hidePassword : text.showPassword} onClick={() => setPasswordVisible((value) => !value)}>{passwordVisible ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}</button></span>{(mode === "register" || stage === "forgot-reset") && <small className="text-xs text-muted">{text.passwordHint}</small>}</label>}
         {mode === "register" && stage === "credentials" && <label className="custom-auth-terms"><input type="checkbox" checked={accepted} onChange={(event) => setAccepted(event.target.checked)} /><span>{termsText}<a href={termsUrl}>{text.terms}</a></span></label>}
-        {error && <p className="custom-auth-error" role="alert">{error}</p>}
+        {(error || (!dismissGoogleError && googleError)) && <p className="custom-auth-error" role="alert">{error || googleError}</p>}
         <button className="btn btn-primary custom-auth-submit" type="submit" disabled={busy}>{submitLabel}</button>
       </form>
-      {stage === "credentials" && googleEnabled && <><div className="custom-auth-divider"><span>{text.or}</span></div><button type="button" className="custom-auth-google" onClick={() => { if (mode === "register" && !accepted) return fail("terms_required"); window.location.assign(googleHref); }} disabled={busy}><GoogleMark />{text.google}</button></>}
+      {stage === "credentials" && googleEnabled && <><div className="custom-auth-divider"><span>{text.or}</span></div><button type="button" className="custom-auth-google" onClick={startGoogleSignIn} disabled={busy}><GoogleMark />{text.google}</button></>}
       {verification && <button type="button" className="custom-auth-text-button" onClick={() => void resend()} disabled={busy || cooldown > 0}>{cooldown > 0 ? `${text.resendIn} ${cooldown}` : text.resend}</button>}
       {mode === "login" && stage === "credentials" && <button type="button" className="custom-auth-text-button" onClick={() => { setError(""); setStage("forgot-email"); }}>{text.forgot}</button>}
       {stage !== "credentials" && <button type="button" className="custom-auth-back" onClick={() => { setStage("credentials"); setCode(""); setPassword(""); setError(""); }}>{text.back}</button>}

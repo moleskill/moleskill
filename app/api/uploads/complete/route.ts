@@ -8,6 +8,7 @@ import { cleanTitle, parseUploadPath } from "@/lib/uploads";
 import { resolveDeleteAudio, scheduleMeetingAnalysis, startMeeting, tooManyProcessing } from "@/lib/meetings-server";
 import { isUuid } from "@/lib/validate";
 import { MAX_CONCURRENT_PROCESSING } from "@/lib/meetings";
+import { assertQuotaInTransaction, canUseMinutes, QuotaExceededError } from "@/lib/quota";
 
 type PartInput = { path: unknown; recordedAt?: unknown; durationSec?: unknown; partNo?: unknown; partCount?: unknown };
 function validRecordedAt(value: unknown): Date | null | false {
@@ -20,7 +21,7 @@ function validRecordedAt(value: unknown): Date | null | false {
 function validDuration(value: unknown): number | null | false {
   if (value == null) return null;
   const duration = Number(value);
-  return Number.isInteger(duration) && duration >= 0 && duration <= 86400 ? duration : false;
+  return Number.isInteger(duration) && duration >= 1 && duration <= 86400 ? duration : false;
 }
 
 /**
@@ -40,12 +41,14 @@ export async function POST(req: Request) {
   if (recordedAt === false) return NextResponse.json({ error: "invalid_recorded_at" }, { status: 400 });
   const durationSec = validDuration(body?.durationSec);
   if (durationSec === false) return NextResponse.json({ error: "invalid_duration" }, { status: 400 });
+  if (durationSec == null) return NextResponse.json({ error: "invalid_duration" }, { status: 400 });
   const parsed = parseUploadPath(user.id, body?.path);
   if (!parsed) return NextResponse.json({ error: "invalid_upload" }, { status: 400 });
   const path = `${parsed.folder}/${parsed.name}`;
 
   const existing = await prisma.meeting.findFirst({ where: { userId: user.id, audioPath: path }, select: { id: true } });
   if (existing) return NextResponse.json({ id: existing.id });
+  if (!(await canUseMinutes(user.id, durationSec))) return NextResponse.json({ error: "quota_exceeded" }, { status: 402 });
 
   const storage = admin().storage.from("meetings");
   const { data: listed, error: listError } = await storage.list(parsed.folder, { search: parsed.name, limit: 10 });
@@ -72,6 +75,9 @@ export async function POST(req: Request) {
     const id = await startMeeting({ userId: user.id, workspaceId: ctx.workspace.id, title: cleanTitle(body?.title), path, deleteAudioAfter: resolveDeleteAudio(body?.deleteAudio), recordedAt, durationSec });
     return NextResponse.json({ id });
   } catch (error) {
+    if (error instanceof QuotaExceededError) {
+      return NextResponse.json({ error: "quota_exceeded" }, { status: 402 });
+    }
     console.error("[uploads/complete] Could not create meeting", error);
     return NextResponse.json({ error: "upload_failed" }, { status: 500 });
   }
@@ -86,7 +92,7 @@ async function completeSeries(body: Record<string, unknown>, workspaceId: string
     const durationSec = validDuration(part.durationSec);
     const partNo = Number(part.partNo);
     const partCount = Number(part.partCount);
-    if (!parsed || recordedAt === false || durationSec === false || partNo !== index + 1 || partCount !== inputs.length) return null;
+    if (!parsed || recordedAt === false || durationSec === false || durationSec == null || partNo !== index + 1 || partCount !== inputs.length) return null;
     return { path: `${parsed.folder}/${parsed.name}`, folder: parsed.folder, name: parsed.name, recordedAt, durationSec, partNo, partCount };
   });
   if (parsedParts.some((part) => !part)) return NextResponse.json({ error: "invalid_upload" }, { status: 400 });
@@ -105,12 +111,15 @@ async function completeSeries(body: Record<string, unknown>, workspaceId: string
   const existingByPath = new Map(existing.map((meeting) => [meeting.audioPath, meeting]));
   if (existing.some((meeting) => meeting.seriesId && meeting.seriesId !== body.seriesId)) return NextResponse.json({ error: "invalid_upload" }, { status: 409 });
   if (parts.every((part) => existingByPath.has(part.path))) return NextResponse.json({ id: existingByPath.get(parts[0]!.path)!.id, ids: parts.map((part) => existingByPath.get(part.path)!.id), seriesId: body.seriesId });
+  const missingParts = parts.filter((part) => !existingByPath.has(part.path));
+  const missingDurationSec = missingParts.reduce((total, part) => total + part.durationSec, 0);
+  if (!(await canUseMinutes(userId, missingDurationSec))) return NextResponse.json({ error: "quota_exceeded" }, { status: 402 });
   const busy = await prisma.meeting.count({ where: { userId, status: "PROCESSING", OR: [{ seriesId: null }, { seriesId: { not: String(body.seriesId) } }] } });
   if (busy >= MAX_CONCURRENT_PROCESSING) return NextResponse.json({ error: "too_many_processing" }, { status: 429 });
-  const missingParts = parts.filter((part) => !existingByPath.has(part.path));
   let created: { id: string; audioPath: string }[] = [];
   try {
     if (missingParts.length) created = await prisma.$transaction(async (tx) => {
+      await assertQuotaInTransaction(tx, userId, missingDurationSec);
       const result: { id: string; audioPath: string }[] = [];
       for (const part of missingParts) {
         const meeting = await tx.meeting.create({
@@ -122,6 +131,10 @@ async function completeSeries(body: Record<string, unknown>, workspaceId: string
       return result;
     });
   } catch (error) {
+    if (error instanceof QuotaExceededError) {
+      await storage.remove(missingParts.map((part) => part.path)).catch(() => {});
+      return NextResponse.json({ error: "quota_exceeded" }, { status: 402 });
+    }
     console.error("[uploads/complete] Could not create recording series", error);
     return NextResponse.json({ error: "upload_failed" }, { status: 500 });
   }

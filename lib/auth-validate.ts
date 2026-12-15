@@ -13,9 +13,10 @@ export type PasswordError = "password_short" | "password_long" | "password_weak"
 
 /** 8-128 characters, and not just the email again. Length matters more than character mix. */
 export function passwordError(password: string, email: string): PasswordError | null {
-  if (password.length < 8) return "password_short";
   if (password.length > 128) return "password_long";
-  if (password.toLowerCase() === email || /^(.)\1+$/.test(password)) return "password_weak";
+  if (password.toLowerCase() === email) return "password_weak";
+  if (password.length < 8) return "password_short";
+  if (/^(.)\1+$/.test(password)) return "password_weak";
   return null;
 }
 

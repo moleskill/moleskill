@@ -1,22 +1,35 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import Link from "next/link";
 import { LiveWave } from "@/components/ui/live-wave";
 import { clock } from "@/lib/transcript";
 
-type Lang = "ru" | "en";
 type Phase = "idle" | "listening" | "thinking" | "speaking";
+type Lang = "ru" | "en";
 type Source = { meetingId: string; title: string; date: string; displayDate?: string; start: number; end: number; quote: string };
 type TaskItem = { id: string; title: string; owner: string | null; dueLabel: string | null; overdue: boolean };
 type Turn = { id: number; q: string; a: string; sources: Source[]; tasks: TaskItem[]; error?: boolean };
-type Props = { t: Record<string, string>; lang: Lang; hasMeetings: boolean; canAsk: boolean };
+type Props = { t: Record<string, string>; hasMeetings: boolean; canAsk: boolean };
 
 const MAX_RECORDING_MS = 45_000;
 const SILENCE_MS = 1_600;
 const MIN_CLIP_MS = 600;
 const VOICE_LEVEL = 0.035; // RMS of the waveform (0..1) above which we count it as speech
 const VOICE_KEY = "moleskill-ai-voice";
+
+function subscribeVoicePreference(callback: () => void) {
+  window.addEventListener("storage", callback);
+  window.addEventListener("moleskill:voice-preference", callback);
+  return () => {
+    window.removeEventListener("storage", callback);
+    window.removeEventListener("moleskill:voice-preference", callback);
+  };
+}
+function getVoicePreference() {
+  try { return localStorage.getItem(VOICE_KEY) !== "off"; } catch { return true; }
+}
+function getServerVoicePreference() { return true; }
 
 function pickMime() {
   if (typeof MediaRecorder === "undefined") return undefined;
@@ -27,13 +40,13 @@ const MicIcon = () => <svg width="30" height="30" viewBox="0 0 24 24" fill="none
 const StopIcon = () => <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden><rect x="6" y="6" width="12" height="12" rx="3" /></svg>;
 const SpeakerIcon = ({ off }: { off?: boolean }) => <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4Z" />{off ? <path d="m16 9.5 4 5m0-5-4 5" /> : <path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11" />}</svg>;
 
-export function AssistantClient({ t, lang, hasMeetings, canAsk }: Props) {
+export function AssistantClient({ t, hasMeetings, canAsk }: Props) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [turns, setTurns] = useState<Turn[]>([]);
   const [heard, setHeard] = useState("");
   const [notice, setNotice] = useState("");
   const [text, setText] = useState("");
-  const [voiceOn, setVoiceOn] = useState(true);
+  const voiceOn = useSyncExternalStore(subscribeVoicePreference, getVoicePreference, getServerVoicePreference);
   const [copiedId, setCopiedId] = useState<number | null>(null);
   const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
 
@@ -47,10 +60,6 @@ export function AssistantClient({ t, lang, hasMeetings, canAsk }: Props) {
   const voiceRef = useRef(true);
 
   useEffect(() => { turnsRef.current = turns; voiceRef.current = voiceOn; }, [turns, voiceOn]);
-
-  useEffect(() => {
-    try { if (localStorage.getItem(VOICE_KEY) === "off") setVoiceOn(false); } catch { /* storage can be blocked */ }
-  }, []);
 
   const stopSpeaking = useCallback(() => {
     if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
@@ -200,9 +209,11 @@ export function AssistantClient({ t, lang, hasMeetings, canAsk }: Props) {
 
   function toggleVoice() {
     const next = !voiceOn;
-    setVoiceOn(next);
     if (!next) { stopSpeaking(); if (phase === "speaking") setPhase("idle"); }
-    try { localStorage.setItem(VOICE_KEY, next ? "on" : "off"); } catch { /* ignore */ }
+    try {
+      localStorage.setItem(VOICE_KEY, next ? "on" : "off");
+      window.dispatchEvent(new Event("moleskill:voice-preference"));
+    } catch { /* ignore */ }
   }
 
   const status = phase === "listening" ? t.aiListening : phase === "thinking" ? t.aiThinking : phase === "speaking" ? t.aiSpeaking : t.aiTap;

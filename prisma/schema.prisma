@@ -31,6 +31,7 @@ model User {
   emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz(6)
   termsAcceptedAt DateTime? @map("terms_accepted_at") @db.Timestamptz(6)
   termsVersion    String?   @map("terms_version")
+  processingSecondsUsed Int @default(0) @map("processing_seconds_used")
   lang            String    @default("ru")
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   sessions        Session[]

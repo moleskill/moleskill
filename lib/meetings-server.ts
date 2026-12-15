@@ -6,6 +6,7 @@ import { removeAudio } from "@/lib/meeting-store";
 import { MAX_CONCURRENT_PROCESSING, STALE_PROCESSING_MS } from "@/lib/meetings";
 import { can, type Role } from "@/lib/permissions";
 import { parseBool } from "@/lib/uploads";
+import { assertQuotaInTransaction } from "@/lib/quota";
 
 /** The caller as meeting operations see them: who, in which workspace, with which role. A request context fits. */
 export type Actor = { user: { id: string }; workspace: { id: string }; role: Role };
@@ -27,11 +28,14 @@ export function scheduleMeetingAnalysis(id: string, userId: string, path: string
   after(() => analyzeMeeting(id, userId, path));
 }
 
-export async function startMeeting(args: { userId: string; workspaceId: string; title: string; path: string; deleteAudioAfter: boolean; recordedAt?: Date | null; durationSec?: number | null; seriesId?: string | null; partNo?: number | null; partCount?: number | null; deferProcessing?: boolean }) {
+export async function startMeeting(args: { userId: string; workspaceId: string; title: string; path: string; deleteAudioAfter: boolean; recordedAt?: Date | null; durationSec: number; seriesId?: string | null; partNo?: number | null; partCount?: number | null; deferProcessing?: boolean }) {
   try {
-    const meeting = await prisma.meeting.create({
-      data: { userId: args.userId, workspaceId: args.workspaceId, title: args.title, audioPath: args.path, attempts: 1, deleteAudioAfter: args.deleteAudioAfter, recordedAt: args.recordedAt ?? null, durationSec: args.durationSec ?? null, processingStage: "uploaded", seriesId: args.seriesId ?? null, partNo: args.partNo ?? null, partCount: args.partCount ?? null },
-      select: { id: true },
+    const meeting = await prisma.$transaction(async (tx) => {
+      await assertQuotaInTransaction(tx, args.userId, args.durationSec);
+      return tx.meeting.create({
+        data: { userId: args.userId, workspaceId: args.workspaceId, title: args.title, audioPath: args.path, attempts: 1, deleteAudioAfter: args.deleteAudioAfter, recordedAt: args.recordedAt ?? null, durationSec: args.durationSec, processingStage: "uploaded", seriesId: args.seriesId ?? null, partNo: args.partNo ?? null, partCount: args.partCount ?? null },
+        select: { id: true },
+      });
     });
     if (!args.deferProcessing) scheduleMeetingAnalysis(meeting.id, args.userId, args.path);
     return meeting.id;

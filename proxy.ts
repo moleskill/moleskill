@@ -4,7 +4,7 @@ import { routing } from "@/i18n/routing";
 import { SESSION_COOKIE } from "@/lib/session-constants";
 
 const intl = createIntlMiddleware(routing);
-const publicPages = new Set(["/", "/demo", "/terms", "/donate", "/finances", "/login", "/register"]);
+const publicPages = new Set(["/", "/demo", "/terms", "/pricing", "/login", "/register"]);
 const isPublic = (path: string) => publicPages.has(path) || path.startsWith("/invite/") || path.startsWith("/s/") || path.startsWith("/api/auth/") || path.startsWith("/api/cron/");
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 

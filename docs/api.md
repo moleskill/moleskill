@@ -24,16 +24,16 @@
 
 ## Загрузка записи (рекомендуется)
 
-1. `POST /api/uploads` с `{ "filename": "rec.m4a", "contentType": "audio/mp4", "size": 1234567 }`
+1. `POST /api/uploads` с `{ "filename": "rec.m4a", "contentType": "audio/mp4", "size": 1234567, "plannedDurationSec": 240 }`; `plannedDurationSec` — суммарная длительность всей загрузки, чтобы проверить остаток до передачи аудио.
    → `{ "path", "uploadUrl", "token", "method": "PUT", "maxBytes", "expiresInSec" }`
 2. Отправьте файл в Storage по `uploadUrl`. Проще всего официальным клиентом: в supabase-kt есть `uploadToSignedUrl(path, token, data)` (проверьте сигнатуру в вашей версии). Без SDK это `PUT` на `uploadUrl` с multipart-полем `cacheControl` и файлом в поле с пустым именем, как делает supabase-js; заголовки `apikey` и `Authorization: Bearer <anon key>`, `x-upsert: false`.
-3. `POST /api/uploads/complete` с `{ "path", "title"?, "deleteAudio"?, "recordedAt"?, "durationSec"? }` → `{ "id" }`. `recordedAt` — ISO timestamp (не более чем на 5 минут в будущем и не старше 10 лет), `durationSec` — целое число 0…86400. Поля необязательны, поэтому старые клиенты продолжают работать. Повторный вызов безопасен и вернёт ту же встречу.
+3. `POST /api/uploads/complete` с `{ "path", "title"?, "deleteAudio"?, "recordedAt"?, "durationSec" }` → `{ "id" }`. `recordedAt` — ISO timestamp (не более чем на 5 минут в будущем и не старше 10 лет), `durationSec` — целое число 1…86400 и обязательное поле для учёта бесплатного лимита. Каждому аккаунту доступно 120 минут; `quota_exceeded` означает, что остатка не хватает. Повторный вызов безопасен и вернёт ту же встречу.
 
 Для автоматических частей одной длинной микрофонной записи клиент загружает все файлы отдельно, затем вызывает тот же endpoint один раз с `{ "seriesId", "title"?, "deleteAudio"?, "parts": [{ "path", "recordedAt", "durationSec", "partNo", "partCount" }] }`. Ответ расширен до `{ "id", "ids", "seriesId" }`; обработка частей запускается после проверки и создания всех строк. `partNo` начинается с 1, `partCount` одинаков для всех частей.
 
-Коды ошибок: `audio_required`, `unsupported_audio_format`, `file_too_large`, `too_many_processing`, `rate_limited`, `upload_missing`, `invalid_upload`, `upload_failed`.
+Коды ошибок: `audio_required`, `unsupported_audio_format`, `file_too_large`, `invalid_duration`, `quota_exceeded`, `too_many_processing`, `rate_limited`, `upload_missing`, `invalid_upload`, `upload_failed`.
 
-`POST /api/meetings` (multipart `file`, `title`, `deleteAudio`) работает по-прежнему, но на Vercel принимает только файлы примерно до 4,5 МБ.
+`POST /api/meetings` (multipart `file`, `title`, `deleteAudio`, `durationSec`) также требует длительность аудио. На Vercel endpoint принимает только файлы примерно до 4,5 МБ.
 
 ## Остальное
 

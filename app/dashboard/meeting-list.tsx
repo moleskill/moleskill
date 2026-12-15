@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { fluentEmoji } from "@/lib/fluent-emoji";
+import { AudioLines } from "lucide-react";
 import { ConfirmSheet } from "@/components/ui/sheet";
 import { formatDate, formatTime } from "@/lib/format-date";
 import { displayTitle } from "@/lib/display-title";
@@ -155,7 +155,7 @@ export function MeetingList({ initialMeetings, t, locale, timeZone, taskLabels, 
     const target = current.find((meeting) => meeting.id === id);
     return current.filter((meeting) => meeting.id !== id && (!target?.seriesId || meeting.seriesId !== target.seriesId));
   });
-  if (!meetings.length) return <div className="recordings-empty"><img src={fluentEmoji.empty} alt="" width="112" height="112"/><p className="font-medium">{hasFilters ? t.dashListNoMatches : t.dashListEmpty}</p><p className="mt-1 text-sm text-muted">{hasFilters ? t.dashListNoMatchesHint : t.dashListEmptyHint}</p>{hasFilters ? <Link href="/dashboard" className="btn btn-ghost mt-3">{t.resetFilters}</Link> : canCreate && <Link href="/dashboard/new" className="btn btn-primary mt-3">{t.newMeeting}</Link>}</div>;
+  if (!meetings.length) return <div className="recordings-empty"><span className="recordings-empty-icon" aria-hidden="true"><AudioLines size={28} strokeWidth={1.6}/></span><p className="font-medium">{hasFilters ? t.dashListNoMatches : t.dashListEmpty}</p><p className="mt-1 text-sm text-muted">{hasFilters ? t.dashListNoMatchesHint : t.dashListEmptyHint}</p>{hasFilters ? <Link href="/dashboard" className="btn btn-ghost mt-3">{t.resetFilters}</Link> : canCreate && <Link href="/dashboard/new" className="btn btn-primary mt-3">{t.newMeeting}</Link>}</div>;
 
   return <div className="recordings-list" data-view={view}>
     {meetings.map((meeting, index) => <MeetingCard key={meeting.id} meeting={meeting} featured={index === 0} t={t} locale={locale} timeZone={timeZone} taskLabels={taskLabels} canEditTasks={canEditTasks} query={query} onPatch={(patch) => patchMeeting(meeting.id, patch)} onDeleted={() => removeMeeting(meeting.id)}/>)

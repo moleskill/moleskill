@@ -18,7 +18,7 @@ export default async function WorkspacePage() {
 
   return (
     <>
-      <PageHeader title={t.wsTitle} subtitle={t.wsSub} />
+      <PageHeader title={t.navSettings} subtitle={`${t.wsTitle} · ${t.wsSub}`} />
       <WorkspacePanel
         t={t}
         locale={intlLocale(lang)}

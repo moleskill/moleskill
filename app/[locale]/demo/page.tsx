@@ -3,6 +3,7 @@ import NextLink from "next/link";
 import { SiteHeader } from "@/components/site-header";
 import { getT } from "@/lib/i18n";
 import { setRequestLocale } from "next-intl/server";
+import styles from "../home.module.css";
 
 export default async function DemoPage({ params }: { params: Promise<{ locale: "ru" | "en" }> }) {
   setRequestLocale((await params).locale);
@@ -20,7 +21,7 @@ export default async function DemoPage({ params }: { params: Promise<{ locale: "
   ];
 
   return (
-    <div className="landing-shell min-h-dvh">
+    <div className={`min-h-dvh ${styles.root}`}>
       <SiteHeader />
       <main className="demo-public-page">
         <div className="dashboard-page-heading demo-page-heading">

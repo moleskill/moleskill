@@ -1,14 +1,15 @@
 "use client";
 import { useEffect, useState } from "react";
+import { ErrorState, type ErrorCopy } from "@/components/ui/error-state";
 
-type Copy = { title: string; retry: string };
-const copyFor = async (locale: string): Promise<Copy> => {
+const copyFor = async (locale: string): Promise<ErrorCopy> => {
   const messages = locale === "en" ? (await import("@/messages/en.json")).default : (await import("@/messages/ru.json")).default;
-  return { title: messages.meetingDetail.mdPageError, retry: messages.meetingDetail.mdRetryPage };
+  return { title: messages.meetingDetail.mdPageError, body: messages.ui.errorBody, retry: messages.meetingDetail.mdRetryPage, home: messages.ui.goHome, offlineTitle: messages.ui.offlineTitle, offlineBody: messages.ui.offlineBody, checkConnection: messages.ui.checkConnection };
 };
 
-export default function MeetingError({ reset }: { error: Error & { digest?: string }; reset: () => void }) {
-  const [copy, setCopy] = useState<Copy | null>(null);
+export default function MeetingError({ retry }: { error: Error & { digest?: string }; retry: () => void }) {
+  const [copy, setCopy] = useState<ErrorCopy | null>(null);
   useEffect(() => { const locale = document.querySelector<HTMLElement>("[data-app-locale]")?.dataset.appLocale ?? document.documentElement.lang; void copyFor(locale.startsWith("en") ? "en" : "ru").then(setCopy); }, []);
-  return <section className="mx-auto max-w-xl rounded-2xl border border-line p-6" role="alert"><h1 className="font-serif text-2xl">{copy?.title ?? "…"}</h1><button className="btn btn-primary mt-4 min-h-11" onClick={reset}>{copy?.retry ?? "…"}</button></section>;
+  const fallback: ErrorCopy = { title: "Не удалось открыть встречу", body: "Попробуйте ещё раз. Ваши данные не изменились.", retry: "Повторить", home: "На главную", offlineTitle: "Нет подключения к интернету", offlineBody: "Проверьте Wi-Fi или мобильную сеть и попробуйте ещё раз.", checkConnection: "Проверить снова" };
+  return <ErrorState copy={copy ?? fallback} retry={retry} embedded />;
 }

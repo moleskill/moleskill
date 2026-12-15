@@ -1,18 +1,17 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
+import { ErrorState, type ErrorCopy } from "@/components/ui/error-state";
 
-type Copy = { title: string; body: string; retry: string; home: string };
-
-export default function GlobalError({ reset }: { error: Error & { digest?: string }; reset: () => void }) {
-  const [copy, setCopy] = useState<Copy | null>(null);
+export default function GlobalError({ retry }: { error: Error & { digest?: string }; retry: () => void }) {
+  const [copy, setCopy] = useState<ErrorCopy | null>(null);
   useEffect(() => {
     const locale = document.documentElement.lang.toLowerCase().startsWith("en") ? "en" : "ru";
     void (locale === "en" ? import("@/messages/en.json") : import("@/messages/ru.json")).then((mod) => {
       const t = mod.default.ui;
-      setCopy({ title: t.errorTitle, body: t.errorBody, retry: t.tryAgain, home: t.goHome });
+      setCopy({ title: t.errorTitle, body: t.errorBody, retry: t.tryAgain, home: t.goHome, offlineTitle: t.offlineTitle, offlineBody: t.offlineBody, checkConnection: t.checkConnection });
     });
   }, []);
-  return <main className="global-state"><section className="app-empty-state" role="alert"><h1>{copy?.title ?? "MoleSkill"}</h1><p>{copy?.body}</p><div className="flex flex-wrap justify-center gap-2"><button className="btn btn-primary" onClick={reset}>{copy?.retry}</button><Link className="btn btn-ghost" href="/">{copy?.home}</Link></div></section></main>;
+  const fallback: ErrorCopy = { title: "Не удалось загрузить страницу", body: "Попробуйте ещё раз. Ваши данные не изменились.", retry: "Повторить", home: "На главную", offlineTitle: "Нет подключения к интернету", offlineBody: "Проверьте Wi-Fi или мобильную сеть и попробуйте ещё раз.", checkConnection: "Проверить снова" };
+  return <ErrorState copy={copy ?? fallback} retry={retry} />;
 }

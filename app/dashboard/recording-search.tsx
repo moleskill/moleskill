@@ -8,8 +8,8 @@ export function RecordingSearch({ value, placeholder, label, clearLabel }: { val
   const pathname = usePathname();
   const params = useSearchParams();
   const currentParams = params.toString();
-  const [query, setQuery] = useState(value);
-  useEffect(() => setQuery(value), [value]);
+  const [draft, setDraft] = useState({ source: value, query: value });
+  const query = draft.source === value ? draft.query : value;
   useEffect(() => {
     if (query === value) return;
     const timer = window.setTimeout(() => {
@@ -24,5 +24,6 @@ export function RecordingSearch({ value, placeholder, label, clearLabel }: { val
     if (nextValue.trim()) next.set("q", nextValue.trim()); else next.delete("q");
     router.replace(`${pathname}?${next.toString()}`, { scroll: false });
   };
-  return <span className="recording-search-wrap"><input id="meeting-search" name="q" type="search" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); setQuery(""); navigate(""); } if (event.key === "Enter") { event.preventDefault(); navigate(query); } }} maxLength={120} placeholder={placeholder} aria-label={label} className="input min-w-0 flex-1 basis-56" />{query && <button type="button" className="search-clear" aria-label={clearLabel} title={clearLabel} onClick={() => { setQuery(""); navigate(""); }}>×</button>}</span>;
+  const changeQuery = (next: string) => setDraft({ source: value, query: next });
+  return <span className="recording-search-wrap"><input id="meeting-search" name="q" type="search" value={query} onChange={(event) => changeQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); changeQuery(""); navigate(""); } if (event.key === "Enter") { event.preventDefault(); navigate(query); } }} maxLength={120} placeholder={placeholder} aria-label={label} className="input min-w-0 flex-1 basis-56" />{query && <button type="button" className="search-clear" aria-label={clearLabel} title={clearLabel} onClick={() => { changeQuery(""); navigate(""); }}>×</button>}</span>;
 }

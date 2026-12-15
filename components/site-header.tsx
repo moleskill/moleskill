@@ -3,7 +3,6 @@ import { Link as LocaleLink } from "@/i18n/navigation";
 import { getT } from "@/lib/i18n";
 import { Logo } from "./logo";
 import { ThemeToggle } from "./theme-toggle";
-import { LangSwitch } from "./lang-switch";
 import { LogoutButton } from "./logout-button";
 
 type Props = { variant?: "landing" | "app" | "auth"; authed?: boolean; email?: string };
@@ -23,12 +22,11 @@ export async function SiteHeader({ variant = "landing", authed = false, email }:
             <a href="#why" className="hover:text-fg">{t.navWhy}</a>
             <a href="#how" className="hover:text-fg">{t.navHow}</a>
             <a href="#faq" className="hover:text-fg">{t.navFaq}</a>
-            <LocaleLink href="/donate" className="hover:text-fg">{lang === "ru" ? "Поддержать" : "Support"}</LocaleLink>
+            <LocaleLink href="/pricing" className="hover:text-fg">{lang === "ru" ? "Тарифы" : "Pricing"}</LocaleLink>
           </nav>
         )}
         <div className="site-header-actions flex items-center gap-2">
           {variant === "app" && email && <span className="header-profile"><span className="header-profile-avatar" aria-hidden="true">{email.slice(0, 1).toUpperCase()}</span><span className="mr-2 hidden max-w-[220px] truncate text-sm text-muted sm:inline">{email}</span></span>}
-          <LangSwitch key={lang} lang={lang} label={t.language} />
           <ThemeToggle label={t.theme} />
           {variant === "app" ? (
             <LogoutButton label={t.logout} />

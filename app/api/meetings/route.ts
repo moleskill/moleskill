@@ -7,6 +7,7 @@ import { cleanTitle, uploadPath } from "@/lib/uploads";
 import { checkRateLimit, UPLOAD_RULES } from "@/lib/rate-limit";
 import { tooManyRequests } from "@/lib/http";
 import { resolveDeleteAudio, startMeeting, tooManyProcessing } from "@/lib/meetings-server";
+import { canUseMinutes, QuotaExceededError } from "@/lib/quota";
 
 export const maxDuration = 300;
 
@@ -28,9 +29,12 @@ export async function POST(req: Request) {
 
   const file = form.get("file");
   const title = cleanTitle(form.get("title"));
+  const durationSec = Number(form.get("durationSec"));
   if (!(file instanceof File) || !file.size) return NextResponse.json({ error: "audio_required" }, { status: 400 });
+  if (!Number.isInteger(durationSec) || durationSec <= 0 || durationSec > 86400) return NextResponse.json({ error: "invalid_duration" }, { status: 400 });
   if (!isSupportedAudio(file.name, file.type)) return NextResponse.json({ error: "unsupported_audio_format" }, { status: 415 });
   if (file.size > MAX_AUDIO_BYTES) return NextResponse.json({ error: "file_too_large" }, { status: 413 });
+  if (!(await canUseMinutes(user.id, durationSec))) return NextResponse.json({ error: "quota_exceeded" }, { status: 402 });
 
   const limit = await checkRateLimit(user.id, "upload", UPLOAD_RULES);
   if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
@@ -46,9 +50,10 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "upload_failed" }, { status: 502 });
   }
   try {
-    const id = await startMeeting({ userId: user.id, workspaceId: ctx.workspace.id, title, path, deleteAudioAfter: resolveDeleteAudio(form.get("deleteAudio")) });
+    const id = await startMeeting({ userId: user.id, workspaceId: ctx.workspace.id, title, path, deleteAudioAfter: resolveDeleteAudio(form.get("deleteAudio")), durationSec });
     return NextResponse.json({ id });
   } catch (error) {
+    if (error instanceof QuotaExceededError) return NextResponse.json({ error: "quota_exceeded" }, { status: 402 });
     console.error("[meetings/upload] Could not create meeting", error);
     return NextResponse.json({ error: "upload_failed" }, { status: 500 });
   }

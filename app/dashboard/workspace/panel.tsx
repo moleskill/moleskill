@@ -8,7 +8,7 @@ import { can, canChangeRole, canInviteRole, ROLES, type Role } from "@/lib/permi
 import type { InviteView, MemberView } from "@/lib/workspace-admin";
 import { formatDate } from "@/lib/format-date";
 import { ConfirmSheet } from "@/components/ui/sheet";
-import { Input, Select } from "@/components/ui/app-components";
+import { Select } from "@/components/ui/app-components";
 
 type T = Record<string, string>;
 type Outcome = { ok: true } | { ok: false; error: string };

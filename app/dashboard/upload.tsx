@@ -26,6 +26,8 @@ function friendlyUploadError(code: string, t: Record<string, string>) {
     rate_limited: t.errRateLimited,
     upload_missing: t.errServer,
     invalid_upload: t.errGeneric,
+    quota_exceeded: t.quotaUploadBlocked,
+    invalid_duration: t.errInvalidMedia,
   };
   return map[code] ?? t.errGeneric;
 }
@@ -184,6 +186,9 @@ export function Upload({ t, lang = "ru", timeZone = "UTC" }: { t: Record<string,
     recorder.beginUpload();
     setPct(0);
     try {
+      const durations = await Promise.all(files.map(getAudioDuration));
+      const effectiveDurations = files.map((part, index) => durations[index] ?? (part.size * 8 / 64000));
+      const plannedDurationSec = effectiveDurations.reduce((total, duration) => total + Math.max(1, Math.round(duration)), 0);
       const initialized: (PreparedPart | undefined)[] = [...preparedParts];
       const done = [...uploadedParts];
       const progress = [...partProgress];
@@ -191,7 +196,7 @@ export function Upload({ t, lang = "ru", timeZone = "UTC" }: { t: Record<string,
         const partFile = files[i];
         if (!partFile) continue;
         if (!initialized[i]) {
-          const init = await postJson("/api/uploads", { filename: partFile.name, contentType: partFile.type, size: partFile.size });
+          const init = await postJson("/api/uploads", { filename: partFile.name, contentType: partFile.type, size: partFile.size, plannedDurationSec });
           initialized[i] = { path: String(init.path), uploadUrl: String(init.uploadUrl) };
           // A completed flag without its corresponding path cannot be used to finalize the upload.
           // Issue a fresh storage path and upload this part again in that case.
@@ -213,12 +218,10 @@ export function Upload({ t, lang = "ru", timeZone = "UTC" }: { t: Record<string,
         done[i] = true; progress[i] = 100;
         setUploadedParts([...done]); setPartProgress([...progress]);
       }
-      const durations = await Promise.all(files.map(getAudioDuration));
       const firstTime = recorder.recordedAt ?? new Date(file.lastModified);
       const seriesId = files.length > 1 ? crypto.randomUUID() : undefined;
-      const effectiveDurations = files.map((part, index) => durations[index] ?? part.size * 8 / 64000);
       const partMetadata = files.map((_, index) => {
-        const durationSec = Math.min(86400, Math.max(0, Math.round(effectiveDurations[index] ?? 0)));
+        const durationSec = Math.min(86400, Math.max(1, Math.round(effectiveDurations[index] ?? 0)));
         const recordedAt = partRecordedAt(firstTime, effectiveDurations.slice(0, index).map((duration) => Math.round(duration)))?.toISOString();
         const target = initialized[index];
         if (!target?.path) throw new UploadError("upload_failed");

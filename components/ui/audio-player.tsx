@@ -18,23 +18,29 @@ export function AudioPlayer({ src, durationSec, label, copy, audioRef, waveformE
   const [actualDuration, setActualDuration] = useState<number | null>(null);
   const [volume, setVolume] = useState(1);
   const [speed, setSpeed] = useState(1);
+  const [preferencesReady, setPreferencesReady] = useState(false);
   const [peaks, setPeaks] = useState<number[]>([]);
   const [failed, setFailed] = useState(false);
   const duration = actualDuration && Number.isFinite(actualDuration) ? actualDuration : durationSec ?? 0;
 
   useEffect(() => {
-    try {
-      const savedVolume = Number(localStorage.getItem("moleskill-audio-volume"));
-      const savedSpeed = Number(localStorage.getItem("moleskill-audio-speed"));
-      if (Number.isFinite(savedVolume) && localStorage.getItem("moleskill-audio-volume") !== null) setVolume(Math.min(1, Math.max(0, savedVolume)));
-      if ([0.75, 1, 1.25, 1.5, 2].includes(savedSpeed)) setSpeed(savedSpeed);
-    } catch { /* storage may be unavailable */ }
+    const frame = window.requestAnimationFrame(() => {
+      try {
+        const savedVolume = localStorage.getItem("moleskill-audio-volume");
+        const savedSpeed = Number(localStorage.getItem("moleskill-audio-speed"));
+        if (savedVolume !== null && Number.isFinite(Number(savedVolume))) setVolume(Math.min(1, Math.max(0, Number(savedVolume))));
+        if ([0.75, 1, 1.25, 1.5, 2].includes(savedSpeed)) setSpeed(savedSpeed);
+      } catch { /* storage may be unavailable */ }
+      setPreferencesReady(true);
+    });
+    return () => window.cancelAnimationFrame(frame);
   }, []);
 
   useEffect(() => {
+    if (!preferencesReady) return;
     if (audio.current) { audio.current.volume = volume; audio.current.playbackRate = speed; }
     try { localStorage.setItem("moleskill-audio-volume", String(volume)); localStorage.setItem("moleskill-audio-speed", String(speed)); } catch { /* storage may be unavailable */ }
-  }, [volume, speed]);
+  }, [volume, speed, preferencesReady]);
 
   useEffect(() => {
     const onOtherPlay = (event: Event) => {

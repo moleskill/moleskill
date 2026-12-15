@@ -6,8 +6,8 @@ import { routing } from "@/i18n/routing";
 import type { Metadata } from "next";
 
 const metadataByLocale = {
-  ru: { title: "MoleSkill — краткое резюме встречи за минуту", description: "Загрузите запись встречи и получите резюме, решения и задачи со сроками." },
-  en: { title: "MoleSkill — meeting minutes in a minute", description: "Upload a meeting recording and get a summary, decisions and action items with due dates." },
+  ru: { title: "MoleSkill — главное остаётся после встречи", description: "Сохраните суть разговора, решения и следующие шаги после каждой встречи." },
+  en: { title: "MoleSkill — what matters stays after the meeting", description: "Keep the heart of the conversation, decisions and next steps after every meeting." },
 } as const;
 
 export function generateStaticParams() { return routing.locales.map((locale) => ({ locale })); }
