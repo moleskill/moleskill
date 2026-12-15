@@ -364,6 +364,7 @@
     "showOriginal": "Original",
     "translating": "Translating…",
     "translationFailed": "Could not translate. Try again.",
+    "translationProviderAuth": "Translation is unavailable. Check the translation service API key.",
     "translateMinutes": "Translate summary and minutes",
     "translationNotice": "AI-generated translation. Check important wording against the original.",
     "askSub": "Ask about one meeting or your entire history. Answers include timestamped evidence links into the audio.",

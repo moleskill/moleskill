@@ -18,6 +18,7 @@ import { applySpeakerNames } from "@/lib/speaker-text";
 import { formatDate, formatTime, joinDateParts } from "@/lib/format-date";
 import { displayTitle } from "@/lib/display-title";
 import { PageHeader } from "@/components/ui/app-components";
+import { TaskTranslationControl } from "@/components/tasks/translation-provider";
 
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getT();
@@ -120,6 +121,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   return (
     <>
       <PageHeader title={t.calTitle} subtitle={t.calSub} />
+      <TaskTranslationControl taskIds={[...rows, ...earlierOverdue].map((task) => task.id)} autoTranslate copy={{ translate: t.translatePreferred, translating: t.translating, showTranslation: t.showRu, showOriginal: t.showOriginal, failed: t.translationFailed, providerAuth: t.translationProviderAuth, retry: t.tryAgain }} />
 
       {reviewCount > 0 && (
         <div className="cal-callout">

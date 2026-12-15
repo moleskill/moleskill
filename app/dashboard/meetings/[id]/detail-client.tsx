@@ -15,6 +15,7 @@ import { formatDate, formatDateTime, joinDateParts } from "@/lib/format-date";
 import { TaskItem } from "@/app/dashboard/client";
 import type { TaskLabels } from "@/lib/task-labels";
 import type { TaskDto } from "@/lib/task-dto";
+import { TaskTranslationControl } from "@/components/tasks/translation-provider";
 
 type DetailPart = {
   id: string; title: string; summary: string | null; decisions: string[]; openQuestions: string[]; transcript: string | null; transcriptRu: string | null;
@@ -59,7 +60,7 @@ export function MeetingDetailClient(props: Props) {
   const [translatedSummary, setTranslatedSummary] = useState<{ summary: string; decisions: string[]; openQuestions: string[] } | null>(null);
   const [summaryTranslating, setSummaryTranslating] = useState(false);
   const [showTranslatedSummary, setShowTranslatedSummary] = useState(false);
-  const [summaryTranslateError, setSummaryTranslateError] = useState(false);
+  const [summaryTranslateError, setSummaryTranslateError] = useState("");
   const activeIdRef = useRef(active.id);
   activeIdRef.current = active.id;
   const [speakerNames, setSpeakerNames] = useState<Record<string, string>>(active.speakerNames ?? {});
@@ -77,7 +78,7 @@ export function MeetingDetailClient(props: Props) {
 
   useEffect(() => {
     const resetTimer = window.setTimeout(() => {
-      setAudioUrl(""); setPlayTime(0); setPlaying(false); setTranslated(""); setTranslatedSummary(null); setShowTranslatedSummary(false); setSummaryTranslateError(false); setSummaryTranslating(false); setEditingTranscript(false);
+      setAudioUrl(""); setPlayTime(0); setPlaying(false); setTranslated(""); setTranslatedSummary(null); setShowTranslatedSummary(false); setSummaryTranslateError(""); setSummaryTranslating(false); setEditingTranscript(false);
       setTranscriptDraft(active.transcript ?? ""); setSpeakerNames(active.speakerNames ?? {}); setSpeakerNameDraft(active.speakerNames ?? {});
     }, 0);
     if (active.audioDeleted) return () => window.clearTimeout(resetTimer);
@@ -152,10 +153,12 @@ export function MeetingDetailClient(props: Props) {
   }
 
   async function translateTranscript() {
-    const response = await fetch(`/api/meetings/${active.id}/translate`, { method: "POST" });
-    const data = await response.json() as { transcript?: string };
-    if (response.ok && data.transcript) setTranslated(data.transcript);
-    else toast({ message: t.mdTranslateFailed });
+    try {
+      const response = await fetch(`/api/meetings/${active.id}/translate`, { method: "POST" });
+      const data = await response.json().catch(() => null) as { transcript?: string; error?: string } | null;
+      if (response.ok && data?.transcript) setTranslated(data.transcript);
+      else toast({ message: data?.error === "translation_provider_auth" ? t.translationProviderAuth : t.mdTranslateFailed });
+    } catch { toast({ message: t.mdTranslateFailed }); }
   }
 
   async function translateSummary() {
@@ -163,7 +166,7 @@ export function MeetingDetailClient(props: Props) {
     if (translatedSummary) { setShowTranslatedSummary(true); return; }
     const requestedId = active.id;
     setSummaryTranslating(true);
-    setSummaryTranslateError(false);
+    setSummaryTranslateError("");
     try {
       const response = await fetch(`/api/meetings/${requestedId}/translate-summary`, { method: "POST" });
       const data = await response.json().catch(() => null) as { translation?: { summary?: string; decisions?: string[]; openQuestions?: string[] }; error?: string } | null;
@@ -171,8 +174,8 @@ export function MeetingDetailClient(props: Props) {
       if (activeIdRef.current !== requestedId) return;
       setTranslatedSummary({ summary: data.translation.summary, decisions: data.translation.decisions ?? [], openQuestions: data.translation.openQuestions ?? [] });
       setShowTranslatedSummary(true);
-    } catch {
-      if (activeIdRef.current === requestedId) setSummaryTranslateError(true);
+    } catch (error) {
+      if (activeIdRef.current === requestedId) setSummaryTranslateError(error instanceof Error && error.message === "translation_provider_auth" ? "translation_provider_auth" : "translation_failed");
     } finally {
       if (activeIdRef.current === requestedId) setSummaryTranslating(false);
     }
@@ -300,12 +303,12 @@ export function MeetingDetailClient(props: Props) {
     <Tabs items={[{ id: "summary", label: t.mdSummary }, { id: "transcript", label: t.mdTranscript }, { id: "tasks", label: t.mdTasks }, { id: "ask", label: t.mdAsk }]} active={tab} className="meeting-detail-tabs" onChange={(id) => { if (id === "summary" || id === "transcript" || id === "tasks" || id === "ask") setTab(id); }} />
 
     {tab === "summary" && <div className="meeting-summary-grid">
-      <section className="meeting-detail-card meeting-summary-card meeting-summary-primary"><div className="meeting-section-heading"><span><FileText size={17} /></span><h2>{t.mdSummary}</h2><button type="button" className="meeting-translate-action" onClick={() => void translateSummary()} disabled={summaryTranslating || active.status !== "DONE" || !active.summary} aria-busy={summaryTranslating}><span className="meeting-translate-action-icon">{summaryTranslating ? <LoaderCircle size={15} className="meeting-translate-spinner" /> : <Languages size={15} />}</span>{summaryTranslating ? t.translating : showTranslatedSummary ? t.showOriginal : translatedSummary ? t.showRu : t.translatePreferred}</button></div><p>{active.summary ? applySpeakerNames(showTranslatedSummary && translatedSummary ? translatedSummary.summary : active.summary, speakerNames, props.locale) : t.mdNoSummary}</p>{summaryTranslateError && <p className="meeting-translation-error" role="alert">{t.translationFailed}<button type="button" onClick={() => void translateSummary()}>{t.tryAgain}</button></p>}</section>
+      <section className="meeting-detail-card meeting-summary-card meeting-summary-primary"><div className="meeting-section-heading"><span><FileText size={17} /></span><h2>{t.mdSummary}</h2><button type="button" className="meeting-translate-action" onClick={() => void translateSummary()} disabled={summaryTranslating || active.status !== "DONE" || !active.summary} aria-busy={summaryTranslating}><span className="meeting-translate-action-icon">{summaryTranslating ? <LoaderCircle size={15} className="meeting-translate-spinner" /> : <Languages size={15} />}</span>{summaryTranslating ? t.translating : showTranslatedSummary ? t.showOriginal : translatedSummary ? t.showRu : t.translatePreferred}</button></div><p>{active.summary ? applySpeakerNames(showTranslatedSummary && translatedSummary ? translatedSummary.summary : active.summary, speakerNames, props.locale) : t.mdNoSummary}</p>{summaryTranslateError && <p className="meeting-translation-error" role="alert">{summaryTranslateError === "translation_provider_auth" ? t.translationProviderAuth : t.translationFailed}{summaryTranslateError !== "translation_provider_auth" && <button type="button" onClick={() => void translateSummary()}>{t.tryAgain}</button>}</p>}</section>
       {(showTranslatedSummary && translatedSummary ? translatedSummary.decisions : active.decisions).length > 0 && <section className="meeting-detail-card meeting-summary-card"><div className="meeting-section-heading"><span><ListChecks size={17} /></span><h2>{t.mdDecisions}</h2><small>{(showTranslatedSummary && translatedSummary ? translatedSummary.decisions : active.decisions).length}</small></div><ul>{(showTranslatedSummary && translatedSummary ? translatedSummary.decisions : active.decisions).map((item, index) => <li key={index}>{applySpeakerNames(item, speakerNames, props.locale)}</li>)}</ul></section>}
       {(showTranslatedSummary && translatedSummary ? translatedSummary.openQuestions : active.openQuestions).length > 0 && <section className="meeting-detail-card meeting-summary-card"><div className="meeting-section-heading"><span><MessagesSquare size={17} /></span><h2>{t.mdOpenQuestions}</h2><small>{(showTranslatedSummary && translatedSummary ? translatedSummary.openQuestions : active.openQuestions).length}</small></div><ul>{(showTranslatedSummary && translatedSummary ? translatedSummary.openQuestions : active.openQuestions).map((item, index) => <li key={index}>{applySpeakerNames(item, speakerNames, props.locale)}</li>)}</ul></section>}
     </div>}
 
-    {tab === "tasks" && <section className="meeting-detail-card meeting-tasks-panel"><div className="meeting-section-heading"><span><ListChecks size={17} /></span><h2>{t.mdTasks}</h2><small>{active.tasks.length}</small></div>{active.tasks.length > 0 ? <ul className="divide-y divide-line">{active.tasks.map((task) => <TaskItem key={task.id} id={`task-${task.id}`} task={task} locale={props.locale} labels={props.taskLabels} displayTitle={applySpeakerNames(task.title, speakerNames, props.locale)} displayOwner={task.owner ? applySpeakerNames(task.owner, speakerNames, props.locale) : null} readOnly={!props.canEdit} />)}</ul> : <p className="meeting-detail-empty">{t.noTasks}</p>}</section>}
+    {tab === "tasks" && <><TaskTranslationControl taskIds={active.tasks.map((task) => task.id)} autoTranslate copy={{ translate: t.translatePreferred, translating: t.translating, showTranslation: t.showRu, showOriginal: t.showOriginal, failed: t.translationFailed, providerAuth: t.translationProviderAuth, retry: t.tryAgain }} /><section className="meeting-detail-card meeting-tasks-panel"><div className="meeting-section-heading"><span><ListChecks size={17} /></span><h2>{t.mdTasks}</h2><small>{active.tasks.length}</small></div>{active.tasks.length > 0 ? <ul className="divide-y divide-line">{active.tasks.map((task) => <TaskItem key={task.id} id={`task-${task.id}`} task={task} locale={props.locale} labels={props.taskLabels} displayTitle={applySpeakerNames(task.title, speakerNames, props.locale)} displayOwner={task.owner ? applySpeakerNames(task.owner, speakerNames, props.locale) : null} readOnly={!props.canEdit} />)}</ul> : <p className="meeting-detail-empty">{t.noTasks}</p>}</section></>}
 
     {tab === "transcript" && <section className="mt-6">
       <div className="meeting-transcript-toolbar"><label className="sr-only" htmlFor="transcript-search">{t.mdSearch}</label><input id="transcript-search" className="input min-w-48 flex-1" value={query} onChange={(event) => { setQuery(event.target.value); setMatchIndex(0); }} placeholder={t.mdSearch} /><span className="text-xs tabular-nums text-muted">{query ? searchMatches.length ? t.mdSearchCount.replace("{current}", String(Math.min(matchIndex + 1, searchMatches.length))).replace("{total}", String(searchMatches.length)) : t.mdSearchNone : ""}</span><button className="btn btn-ghost min-h-11" onClick={() => setTranslated("")}>{t.showOriginal}</button><button className="btn btn-ghost min-h-11" onClick={() => void translateTranscript()}><Captions size={16} />{t.mdTranslate}</button>

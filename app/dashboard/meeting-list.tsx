@@ -12,6 +12,7 @@ import type { TaskDto } from "@/lib/task-dto";
 import type { TaskLabels } from "@/lib/task-labels";
 import { CopyButton, ExportMinutes, RetryButton, TaskItem, TranscriptPlayer, TranslateMinutes } from "./client";
 import { AudioPlayer } from "@/components/ui/audio-player";
+import { TaskTranslationControl } from "@/components/tasks/translation-provider";
 
 type MeetingCardData = {
   id: string; seriesId: string | null; title: string; createdAt: string; recordedAt: string | null; updatedAt: string;
@@ -157,10 +158,13 @@ export function MeetingList({ initialMeetings, t, locale, timeZone, taskLabels, 
   });
   if (!meetings.length) return <div className="recordings-empty"><span className="recordings-empty-icon" aria-hidden="true"><AudioLines size={28} strokeWidth={1.6}/></span><p className="font-medium">{hasFilters ? t.dashListNoMatches : t.dashListEmpty}</p><p className="mt-1 text-sm text-muted">{hasFilters ? t.dashListNoMatchesHint : t.dashListEmptyHint}</p>{hasFilters ? <Link href="/dashboard" className="btn btn-ghost mt-3">{t.resetFilters}</Link> : canCreate && <Link href="/dashboard/new" className="btn btn-primary mt-3">{t.newMeeting}</Link>}</div>;
 
-  return <div className="recordings-list" data-view={view}>
-    {meetings.map((meeting, index) => <MeetingCard key={meeting.id} meeting={meeting} featured={index === 0} t={t} locale={locale} timeZone={timeZone} taskLabels={taskLabels} canEditTasks={canEditTasks} query={query} onPatch={(patch) => patchMeeting(meeting.id, patch)} onDeleted={() => removeMeeting(meeting.id)}/>)
-    }
-  </div>;
+  const taskIds = meetings.flatMap((meeting) => meeting.tasks.map((task) => task.id));
+  return <>
+    <TaskTranslationControl taskIds={taskIds} autoTranslate copy={{ translate: t.translatePreferred, translating: t.translating, showTranslation: t.showRu, showOriginal: t.showOriginal, failed: t.translationFailed, providerAuth: t.translationProviderAuth, retry: t.tryAgain }} />
+    <div className="recordings-list" data-view={view}>
+      {meetings.map((meeting, index) => <MeetingCard key={meeting.id} meeting={meeting} featured={index === 0} t={t} locale={locale} timeZone={timeZone} taskLabels={taskLabels} canEditTasks={canEditTasks} query={query} onPatch={(patch) => patchMeeting(meeting.id, patch)} onDeleted={() => removeMeeting(meeting.id)}/>)}
+    </div>
+  </>;
 }
 
 function MeetingCard({ meeting, featured, t, locale, timeZone, taskLabels, canEditTasks, onPatch, onDeleted, query }: {

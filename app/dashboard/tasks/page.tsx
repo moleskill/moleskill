@@ -12,6 +12,7 @@ import { applySpeakerNames } from "@/lib/speaker-text";
 import { displayTitle } from "@/lib/display-title";
 import { getUserTz } from "@/lib/today";
 import { Card, EmptyState, PageHeader } from "@/components/ui/app-components";
+import { TaskTranslationControl } from "@/components/tasks/translation-provider";
 
 type Row = Awaited<ReturnType<typeof load>>[number];
 
@@ -76,6 +77,7 @@ export default async function Tasks({ searchParams }: { searchParams: Promise<{ 
           </div>
         ))}
       </div>
+      <TaskTranslationControl taskIds={tasks.map((task) => task.id)} autoTranslate copy={{ translate: t.translatePreferred, translating: t.translating, showTranslation: t.showRu, showOriginal: t.showOriginal, failed: t.translationFailed, providerAuth: t.translationProviderAuth, retry: t.tryAgain }} />
       {tasks.length === 0 && <EmptyState title={t.noTasks} description={t.tasksSub} action={canCreateMeeting ? <Link className="btn btn-primary" href="/dashboard/new">{t.newMeeting}</Link> : undefined} />}
       {(filter === "all" || filter === "open") && <Section title={t.tasksReview} rows={review} locale={locale} labels={labels} tone="warn" readOnly={readOnly} timeZone={timeZone} today={today} />}
       {(filter === "all" || filter === "open" || filter === "overdue") && <Section title={t.tasksOverdue} rows={overdue} locale={locale} labels={labels} tone="danger" readOnly={readOnly} timeZone={timeZone} today={today} />}

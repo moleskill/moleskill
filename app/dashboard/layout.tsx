@@ -12,6 +12,7 @@ import { LogoutButton } from "@/components/logout-button";
 import { DismissMenus } from "@/components/ui/dismiss-menus";
 import styles from "./dashboard.module.css";
 import { isProfileComplete } from "@/lib/profile";
+import { TaskTranslationProvider } from "@/components/tasks/translation-provider";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const [ctx, { t, lang }] = await Promise.all([requireContext(), getT()]);
@@ -34,7 +35,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         ]} />
         <details className="sidebar-user"><summary aria-label={ctx.user.email}>{ctx.user.avatarPath ? <img className="sidebar-user-avatar" src="/api/profile/avatar" alt="" /> : <span className="sidebar-user-avatar" aria-hidden="true">{(ctx.user.firstName?.[0] ?? ctx.user.email[0] ?? "M").toUpperCase()}</span>}</summary><div className="sidebar-account-menu"><span className="rail-account-email">{ctx.user.email}</span><Link className="rail-account-profile" href="/dashboard/profile">{t.profileMenu}</Link><LogoutButton label={t.logout} /></div></details>
       </aside>
-      <main className="dashboard-content">{children}</main>
+      <main className="dashboard-content"><TaskTranslationProvider key={`task-translations:${ctx.user.id}:${ctx.workspace.id}:${ctx.user.preferredLanguage}`} storageKey={`task-translations:${ctx.user.id}:${ctx.workspace.id}:${ctx.user.preferredLanguage}`}>{children}</TaskTranslationProvider></main>
     </div>
   </div></ToastProvider>;
 }

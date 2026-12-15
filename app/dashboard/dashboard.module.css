@@ -556,6 +556,14 @@
 .root :global(.meeting-detail-footer) { display:flex; flex-wrap:wrap; gap:.35rem; margin-top:1.25rem; border-top:1px solid var(--line); padding-top:.85rem; }
 .root :global(.meeting-detail-footer .btn) { min-height:2.4rem; gap:.35rem; border-radius:.7rem; color:var(--muted); font-size:.7rem; }
 .root :global(.meeting-detail-footer .btn:hover) { color:var(--accent); }
+.root :global(.task-translation-control) { display:flex; min-height:2.6rem; align-items:center; justify-content:flex-end; gap:.6rem; margin:.55rem 0; }
+.root :global(.task-translation-control > button) { display:inline-flex; min-height:2.45rem; align-items:center; gap:.45rem; border:1px solid #e6e0f1; border-radius:.8rem; background:linear-gradient(145deg,#fff,#f8f6fc); padding:0 .8rem; color:#6f50cb; font-size:.72rem; font-weight:650; box-shadow:0 3px 10px #43325b0b; transition:transform .16s,border-color .16s,box-shadow .16s; }
+.root :global(.task-translation-control > button:hover:not(:disabled)) { transform:translateY(-1px); border-color:#d6caf4; box-shadow:0 6px 14px #43325b12; }
+.root :global(.task-translation-control > button:disabled) { cursor:wait; opacity:.72; }
+.root :global(.task-translation-control p) { display:flex; align-items:center; gap:.45rem; color:#bc6559; font-size:.68rem; }
+.root :global(.task-translation-control p button) { text-decoration:underline; text-underline-offset:2px; }
+.root :global(.task-translation-spinner) { animation:task-translation-spin .9s linear infinite; }
+@keyframes task-translation-spin { to { transform:rotate(360deg); } }
 @media (max-width:700px) {
   .root :global(.meeting-detail-page) { padding-bottom:2rem; }
   .root :global(.meeting-date-header) { min-height:4.5rem; gap:.75rem; }
@@ -577,4 +585,28 @@
   .root :global(.meeting-transcript-toolbar) { gap:.3rem; }
   .root :global(.meeting-transcript-toolbar input) { flex-basis:100%; }
   .root :global(.meeting-ask-form) { flex-direction:column; }
+}
+
+/* Make the home recording feed readable and keep task translation beside that feed. */
+.root :global(.home-recording-list) { gap:1rem; }
+.root :global(.home-recording-card) { grid-template-columns:4.5rem minmax(0,1fr); gap:1rem; border-radius:1.1rem; padding:1rem 1.1rem; }
+.root :global(.home-recording-cover) { width:4.5rem; height:4.7rem; }
+.root :global(.home-recording-heading h3) { font-size:1rem; line-height:1.4; }
+.root :global(.home-recording-heading .home-kicker) { font-size:.68rem; line-height:1.45; }
+.root :global(.home-status) { padding:.32rem .6rem; font-size:.68rem; }
+.root :global(.home-recording-summary) { margin-top:.6rem; font-size:.86rem; line-height:1.75; }
+.root :global(.home-recording-meta) { gap:.6rem; margin-top:.75rem; font-size:.74rem; }
+.root :global(.home-summary-details) { margin-top:.75rem; padding-top:.7rem; font-size:.82rem; line-height:1.65; }
+.root :global(.home-summary-details summary) { font-size:.84rem; }
+.root :global(.home-summary-details ul) { gap:.5rem; padding-top:.65rem; font-size:.82rem; line-height:1.65; }
+.root :global(.home-summary-details li) { padding:.25rem 0; }
+.root :global(.home-recording-actions) { gap:1.1rem; margin-top:.85rem; }
+.root :global(.home-recording-actions button), .root :global(.home-recording-actions a) { font-size:.78rem; }
+.root :global(.home-recordings-panel > .task-translation-control) { justify-content:flex-start; margin:.2rem 0 1rem; border-bottom:1px solid #efebf4; padding-bottom:.8rem; }
+.root :global(.task-translation-control > button) { min-height:2.7rem; padding-inline:.95rem; font-size:.82rem; }
+.root :global(.task-translation-control p) { font-size:.78rem; }
+@media (max-width:640px) {
+  .root :global(.home-recording-card) { grid-template-columns:3.5rem minmax(0,1fr); gap:.75rem; padding:.8rem; }
+  .root :global(.home-recording-cover) { width:3.5rem; height:3.8rem; }
+  .root :global(.home-recording-summary) { font-size:.82rem; }
 }

@@ -13,6 +13,8 @@ import { suggestMonthYear, YEAR_MAX, YEAR_MIN } from "@/lib/task-dates";
 import type { TaskDto } from "@/lib/task-dto";
 import type { TaskLabels } from "@/lib/task-labels";
 import type { UpdateTaskResult } from "@/lib/task-update";
+import { useInvalidateTaskTranslation, useTaskTranslations } from "@/components/tasks/translation-provider";
+import { Check, Pencil, X } from "lucide-react";
 
 type T = Record<string, string>;
 
@@ -54,6 +56,8 @@ type SaveFn = (patch: Patch) => Promise<string | null>;
 
 /** A task row: tick it off, edit it, and confirm a deadline that the recording left ambiguous. */
 export function TaskItem({ task, locale, labels, context, contextHref, overdue, today, readOnly = false, id, displayTitle, displayOwner, relativeDue }: { task: TaskDto; locale: string; labels: TaskLabels; context?: string; contextHref?: string; overdue?: boolean; today?: string; readOnly?: boolean; id?: string; displayTitle?: string; displayOwner?: string | null; relativeDue?: string }) {
+  const taskTranslations = useTaskTranslations();
+  const invalidateTaskTranslation = useInvalidateTaskTranslation();
   const [current, setCurrent] = useState(task);
   const [seen, setSeen] = useState(task.updatedAt);
   const [mode, setMode] = useState<"view" | "edit" | "review">("view");
@@ -68,7 +72,7 @@ export function TaskItem({ task, locale, labels, context, contextHref, overdue, 
   const fmt = (iso: string) => formatDate(new Date(iso), locale, "UTC", { day: "numeric", month: "short" });
 
   function apply(result: UpdateTaskResult): string | null {
-    if (result.ok) { setCurrent(result.task); setNote(""); return null; }
+    if (result.ok) { if (result.task.title !== current.title) invalidateTaskTranslation(current.id); setCurrent(result.task); setNote(""); return null; }
     if (result.task) setCurrent(result.task); // someone changed it elsewhere: show their version, never overwrite it
     if (result.error === "conflict") { setNote(labels.conflict); setMode("view"); return labels.conflict; }
     return result.error === "invalid_date" || result.error === "incomplete_date" ? labels.invalidDate : labels.saveError;
@@ -121,14 +125,14 @@ export function TaskItem({ task, locale, labels, context, contextHref, overdue, 
       <div className="flex items-start gap-3">
         <Checkbox id={inputId} checked={current.done} onChange={toggle} disabled={readOnly} className="mt-1 size-4 shrink-0 cursor-pointer accent-(--accent) disabled:cursor-default disabled:opacity-60" />
         <div className="min-w-0 flex-1">
-          <label htmlFor={inputId} className={`${readOnly ? "" : "cursor-pointer"} ${current.done ? "text-muted line-through" : ""}`}>{displayTitle ?? current.title}</label>
+          <label htmlFor={inputId} className={`${readOnly ? "" : "cursor-pointer"} ${current.done ? "text-muted line-through" : ""}`}>{taskTranslations[current.id] ?? displayTitle ?? current.title}</label>
           <div className={`mt-0.5 flex flex-wrap items-center gap-x-1.5 text-sm ${overdue && !current.done ? "text-danger" : "text-muted"}`}>
             {context && <>{contextHref ? <Link className="truncate hover:text-accent hover:underline" href={contextHref}>{context}</Link> : <span className="truncate">{context}</span>}<span aria-hidden>·</span></>}
             <span>{(displayOwner === undefined ? current.owner : displayOwner) ?? labels.noOwner}</span><span aria-hidden>·</span>{due}{relativeDue && <><span aria-hidden>·</span><span className="font-medium text-fg">{relativeDue}</span></>}
           </div>
           {note && mode === "view" && <p className="mt-1 text-xs text-warn" role="status">{note}</p>}
         </div>
-        {mode === "view" && !readOnly && <button type="button" onClick={() => { setNote(""); setMode("edit"); }} className="shrink-0 rounded-md px-2 py-1 text-xs font-medium text-muted hover:bg-surface-2 hover:text-fg">{labels.edit}</button>}
+        {mode === "view" && !readOnly && <button type="button" aria-label={labels.edit} title={labels.edit} onClick={() => { setNote(""); setMode("edit"); }} className="shrink-0 rounded-md p-2 text-muted hover:bg-surface-2 hover:text-fg"><Pencil size={16} aria-hidden="true" /></button>}
       </div>
       {mode === "edit" && <TaskEditForm task={current} labels={labels} onSave={save} onCancel={() => setMode("view")} />}
       {mode === "review" && <ReviewDue task={current} labels={labels} locale={locale} onSave={save} onCancel={() => setMode("view")} />}
@@ -144,8 +148,8 @@ function FormShell({ children, onSubmit, pending, labels, onCancel, error, canSa
       <fieldset disabled={pending} className="contents">{children}</fieldset>
       {error && <p className="text-sm text-danger" role="alert">{error}</p>}
       <div className="flex gap-2">
-        <button type="submit" disabled={pending || !canSave} className="btn btn-primary h-9 px-4 text-sm">{pending ? labels.saving : labels.save}</button>
-        <button type="button" onClick={onCancel} disabled={pending} className="btn btn-ghost h-9 px-4 text-sm">{labels.cancel}</button>
+        <button type="submit" aria-label={pending ? labels.saving : labels.save} title={pending ? labels.saving : labels.save} disabled={pending || !canSave} className="btn btn-primary h-9 w-10 justify-center p-0"><Check size={17} aria-hidden="true" /></button>
+        <button type="button" aria-label={labels.cancel} title={labels.cancel} onClick={onCancel} disabled={pending} className="btn btn-ghost h-9 w-10 justify-center p-0"><X size={17} aria-hidden="true" /></button>
       </div>
     </form>
   );
@@ -338,11 +342,11 @@ export function TranslateMinutes({ content, t }: { content: string; t: T }) {
     setPending(true); setError("");
     try {
       const res = await fetch("/api/meetings/translate-notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content }) });
-      if (!res.ok) throw new Error("translation failed");
-      const result = await res.json() as { translation?: string };
+      const result = await res.json().catch(() => null) as { translation?: string; error?: string } | null;
+      if (!res.ok || !result) throw new Error(result?.error ?? "translation_failed");
       if (!result.translation) throw new Error("empty translation");
       setTranslation(result.translation); setShow(true);
-    } catch { setError(t.translationFailed); }
+    } catch (error) { setError(error instanceof Error && error.message === "translation_provider_auth" ? t.translationProviderAuth : t.translationFailed); }
     finally { setPending(false); }
   }
   return <div className="basis-full space-y-2">
@@ -376,13 +380,13 @@ export function TranscriptPlayer({ id, transcript, translatedTranscript: initial
     setTranslating(true); setTranslationError("");
     try {
       const res = await fetch(`/api/meetings/${id}/translate`, { method: "POST" });
-      if (!res.ok) throw new Error("translation failed");
-      const result = await res.json() as { transcript?: string };
+      const result = await res.json().catch(() => null) as { transcript?: string; error?: string } | null;
+      if (!res.ok || !result) throw new Error(result?.error ?? "translation_failed");
       if (!result.transcript) throw new Error("empty translation");
       setTranslationOverride({ source: transcript, value: result.transcript });
       setShowTranslation(true);
-    } catch {
-      setTranslationError(t.translationFailed);
+    } catch (error) {
+      setTranslationError(error instanceof Error && error.message === "translation_provider_auth" ? t.translationProviderAuth : t.translationFailed);
     } finally {
       setTranslating(false);
     }
