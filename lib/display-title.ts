@@ -1,6 +1,7 @@
 import { intlLocale } from "@/lib/locale";
 import type { Lang } from "@/lib/i18n-types";
 import { formatDate, formatTime } from "@/lib/format-date";
+import { LANGUAGE_INFO } from "@/lib/languages";
 
 const FILE_EXT = String.raw`(?:mp3|m4a|mp4|wav|webm|ogg|flac|aac|opus)`;
 
@@ -19,7 +20,7 @@ export function displayTitle(title: string | null | undefined, recordedAt: Date,
   const clean = title?.trim() ?? "";
   if (clean && !isTechnicalTitle(clean)) return clean;
   const locale = intlLocale(lang);
-  const label = lang === "ru" ? "Запись" : "Recording";
+  const label = LANGUAGE_INFO[lang].recording;
   const date = formatDate(recordedAt, locale, timeZone, { day: "numeric", month: "short" }).replace(/\.$/, "");
   return `${label}, ${date}, ${formatTime(recordedAt, locale, timeZone)}`;
 }

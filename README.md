@@ -97,7 +97,7 @@ Processing keeps the configured `MAX_ATTEMPTS`, stale-processing recovery and th
 
 ## Languages and performance
 
-Public content is routed at `/ru` and `/en` using next-intl, with Russian as the default and `Accept-Language` negotiation for guests. Signed-in users store their preferred language in `users.lang`; the language selector updates that profile. 
+Public pages use clean URLs without locale segments. The interface is available in Russian and English; each member can independently choose Russian, English, French, German, Turkish or Spanish for translated meeting summaries, transcripts and notes. Interface language is stored in `users.lang`, and the per-person translation language in `users.preferred_language`.
 ## Checks
 
 ```bash

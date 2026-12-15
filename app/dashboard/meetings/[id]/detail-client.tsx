@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Pause, Play, RotateCcw, RotateCw, Star, Pencil, Share2, Trash2, FileText, ListChecks, MessagesSquare, Captions, Languages, LoaderCircle } from "lucide-react";
 import { ConfirmSheet } from "@/components/ui/sheet";
 import { Badge as Chip, IconButton, Modal as Sheet, Tabs } from "@/components/ui/app-components";
 import { useToast } from "@/components/ui/toast";
@@ -47,6 +48,7 @@ export function MeetingDetailClient(props: Props) {
   const [audioUrl, setAudioUrl] = useState("");
   const audio = useRef<HTMLAudioElement>(null);
   const [playTime, setPlayTime] = useState(0);
+  const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [follow, setFollow] = useState(true);
   const [query, setQuery] = useState("");
@@ -54,6 +56,12 @@ export function MeetingDetailClient(props: Props) {
   const [editingTranscript, setEditingTranscript] = useState(false);
   const [transcriptDraft, setTranscriptDraft] = useState(active.transcript ?? "");
   const [translated, setTranslated] = useState("");
+  const [translatedSummary, setTranslatedSummary] = useState<{ summary: string; decisions: string[]; openQuestions: string[] } | null>(null);
+  const [summaryTranslating, setSummaryTranslating] = useState(false);
+  const [showTranslatedSummary, setShowTranslatedSummary] = useState(false);
+  const [summaryTranslateError, setSummaryTranslateError] = useState(false);
+  const activeIdRef = useRef(active.id);
+  activeIdRef.current = active.id;
   const [speakerNames, setSpeakerNames] = useState<Record<string, string>>(active.speakerNames ?? {});
   const [speakerNameDraft, setSpeakerNameDraft] = useState<Record<string, string>>(active.speakerNames ?? {});
   const [nameSheetOpen, setNameSheetOpen] = useState(props.autoPromptNames);
@@ -69,7 +77,7 @@ export function MeetingDetailClient(props: Props) {
 
   useEffect(() => {
     const resetTimer = window.setTimeout(() => {
-      setAudioUrl(""); setPlayTime(0); setTranslated(""); setEditingTranscript(false);
+      setAudioUrl(""); setPlayTime(0); setPlaying(false); setTranslated(""); setTranslatedSummary(null); setShowTranslatedSummary(false); setSummaryTranslateError(false); setSummaryTranslating(false); setEditingTranscript(false);
       setTranscriptDraft(active.transcript ?? ""); setSpeakerNames(active.speakerNames ?? {}); setSpeakerNameDraft(active.speakerNames ?? {});
     }, 0);
     if (active.audioDeleted) return () => window.clearTimeout(resetTimer);
@@ -110,6 +118,11 @@ export function MeetingDetailClient(props: Props) {
   }, [active.id, active.status, router]);
 
   const lines = useMemo(() => parseTranscript(translated || active.transcript || ""), [active.transcript, translated]);
+  const timelineMarkers = useMemo(() => {
+    const timed = lines.filter((line) => line.time !== null);
+    const step = Math.max(1, Math.ceil(timed.length / 96));
+    return timed.filter((_, index) => index % step === 0).slice(0, 96);
+  }, [lines]);
   const searchMatches = useMemo(() => query.trim() ? lines.filter((line) => line.text.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())) : [], [lines, query]);
   const totalDuration = props.parts.reduce((sum, part) => sum + (part.durationSec ?? 0), 0);
 
@@ -145,6 +158,26 @@ export function MeetingDetailClient(props: Props) {
     else toast({ message: t.mdTranslateFailed });
   }
 
+  async function translateSummary() {
+    if (showTranslatedSummary) { setShowTranslatedSummary(false); return; }
+    if (translatedSummary) { setShowTranslatedSummary(true); return; }
+    const requestedId = active.id;
+    setSummaryTranslating(true);
+    setSummaryTranslateError(false);
+    try {
+      const response = await fetch(`/api/meetings/${requestedId}/translate-summary`, { method: "POST" });
+      const data = await response.json().catch(() => null) as { translation?: { summary?: string; decisions?: string[]; openQuestions?: string[] }; error?: string } | null;
+      if (!response.ok || !data?.translation || typeof data.translation.summary !== "string") throw new Error(data?.error ?? "translation_failed");
+      if (activeIdRef.current !== requestedId) return;
+      setTranslatedSummary({ summary: data.translation.summary, decisions: data.translation.decisions ?? [], openQuestions: data.translation.openQuestions ?? [] });
+      setShowTranslatedSummary(true);
+    } catch {
+      if (activeIdRef.current === requestedId) setSummaryTranslateError(true);
+    } finally {
+      if (activeIdRef.current === requestedId) setSummaryTranslating(false);
+    }
+  }
+
   async function saveTranscript() {
     const response = await fetch(`/api/meetings/${active.id}/transcript`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ transcript: transcriptDraft }) });
     if (!response.ok) { toast({ message: t.mdSaveFailed }); return; }
@@ -155,6 +188,13 @@ export function MeetingDetailClient(props: Props) {
     const player = audio.current;
     if (!player) return;
     seekAndPlay(player, Math.max(0, seconds)); setPlayTime(Math.max(0, seconds));
+  }
+
+  function togglePlayback() {
+    const player = audio.current;
+    if (!player || !audioUrl) return;
+    if (player.paused) void player.play().catch(() => toast({ message: t.audioUnavailable }));
+    else player.pause();
   }
 
   useEffect(() => {
@@ -238,35 +278,37 @@ export function MeetingDetailClient(props: Props) {
   const stage = active.processingStage ?? "uploaded";
   const stageIndex = stage === "uploaded" ? 0 : stage === "transcribing" ? 1 : stage === "analyzing" ? 2 : 0;
 
-  return <div className="mt-8">
-    <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><form className="min-w-0 flex-1" onSubmit={(event) => void saveTitle(event)}>{titleEditing ? <div className="flex gap-2"><input autoFocus className="input min-w-0 flex-1 text-2xl font-semibold" value={titleDraft} maxLength={120} onChange={(event) => setTitleDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") { setTitleDraft(title); setTitleEditing(false); } }} /><button className="btn btn-primary min-h-11">{t.mdSave}</button><button type="button" className="btn btn-ghost min-h-11" onClick={() => { setTitleDraft(title); setTitleEditing(false); }}>{t.mdCancel}</button></div> : <button type="button" className="text-left font-serif text-2xl font-semibold hover:text-accent" onClick={() => setTitleEditing(true)}>{title || t.mdTitlePlaceholder}</button>}</form>{props.canEdit && <div className="flex gap-2"><button className="btn btn-ghost min-h-11" onClick={() => setTitleEditing(true)}>{t.mdEdit}</button><IconButton label={favorite ? t.removeFavorite : t.addFavorite} aria-pressed={favorite} onClick={() => void toggleFavorite()}>★</IconButton></div>}</div>
-    <div className="flex flex-wrap items-center gap-2"><Chip>{statusLabel}</Chip>{props.uploaderName && <Chip>{t.wsUploadedBy.replace("{who}", props.uploaderName)}</Chip>}{props.parts.length > 1 && <Chip>{props.parts.length} {t.recPartsLabel} · {formatDuration(totalDuration)}</Chip>}{active.durationSec != null && props.parts.length === 1 && <Chip>{formatDuration(active.durationSec)}</Chip>}{props.speakerCodes.length > 0 && <Chip>{props.speakerCodes.length} {t.mdSpeakers}</Chip>}{active.transcript && <Chip>{active.transcript.trim().split(/\s+/).length} {t.mdWords}</Chip>}{props.tags.map((tag) => <Chip key={tag}>{tag}</Chip>)}<IconButton label={favorite ? t.removeFavorite : t.addFavorite} aria-pressed={favorite} onClick={() => void toggleFavorite()}>{favorite ? "★" : "☆"}</IconButton></div>
-    {props.parts.length > 1 && <section className="mt-6"><h2 className="text-sm font-semibold text-muted">{t.mdChapter}</h2><div className="mt-2 flex flex-wrap gap-2">{props.parts.map((part, index) => <button key={part.id} type="button" aria-current={part.id === active.id ? "page" : undefined} className={`btn min-h-11 ${part.id === active.id ? "btn-primary" : "btn-ghost"}`} onClick={() => setActiveId(part.id)}>{t.mdPart} {index + 1} · {formatDuration(part.durationSec) ?? "—"}</button>)}</div></section>}
-    <section className="mt-6 rounded-2xl border border-line bg-surface p-4 sm:p-5">
-      {active.audioDeleted ? <p role="status" className="text-sm text-muted">{t.mdNoAudio}</p> : <>
-        <div className="flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-2"><button type="button" className="btn btn-ghost min-h-11" onClick={() => seek((audio.current?.currentTime ?? 0) - 15)}>−15</button><button type="button" className="btn btn-ghost min-h-11" onClick={() => seek((audio.current?.currentTime ?? 0) + 15)}>+15</button><label className="text-xs text-muted">× <select className="input ml-1 h-9 w-20" value={speed} onChange={(event) => { const value = Number(event.target.value); setSpeed(value); if (audio.current) audio.current.playbackRate = value; }} aria-label="Playback speed">{[.75, 1, 1.25, 1.5, 2].map((value) => <option key={value} value={value}>{value}×</option>)}</select></label></div><label className="flex min-h-11 items-center gap-2 text-sm text-muted"><input type="checkbox" checked={follow} onChange={(event) => setFollow(event.target.checked)} />{t.mdFollow}</label></div>
-        <div className="mt-4"><div className="mb-1 flex justify-between font-mono text-xs tabular-nums text-muted"><span>{formatStamp(playTime + offset)}</span><span>{formatDuration(active.durationSec)}</span></div><input type="range" min={0} max={active.durationSec ?? 0} step={.1} value={Math.min(playTime, active.durationSec ?? 0)} onChange={(event) => { const value = Number(event.target.value); if (audio.current) audio.current.currentTime = value; setPlayTime(value); }} className="w-full accent-(--accent)" aria-label={t.audioPlayback} /></div>
-        <div className="mt-2 flex h-3 w-full overflow-hidden rounded-full" aria-hidden>{(active.transcript ? parseTranscript(active.transcript).filter((line) => line.time !== null) : []).map((line) => <span key={line.key} className="h-full flex-1 border-r border-bg" style={{ background: `var(--speaker-${Math.min(speakerNumber(line.speaker ?? "s1"), 6)})` }} />)}</div>
-        {audioUrl ? <audio ref={audio} controls preload="none" src={audioUrl} className="mt-3 w-full" onTimeUpdate={(event) => setPlayTime(event.currentTarget.currentTime)} onLoadedMetadata={(event) => { event.currentTarget.playbackRate = speed; }} /> : <p role="status" className="mt-3 text-sm text-muted">{t.audioPlayback}</p>}
+  return <div className="meeting-detail-content">
+    <header className="meeting-detail-titlebar">
+      <div className="meeting-detail-title-main"><span className={`meeting-detail-status is-${active.status.toLowerCase()}`}><i />{statusLabel}</span><form className="meeting-detail-title-form" onSubmit={(event) => void saveTitle(event)}>{titleEditing ? <div className="meeting-title-edit"><input autoFocus className="input min-w-0 flex-1 text-2xl font-semibold" value={titleDraft} maxLength={120} onChange={(event) => setTitleDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") { setTitleDraft(title); setTitleEditing(false); } }} /><button className="btn btn-primary min-h-11">{t.mdSave}</button><button type="button" className="btn btn-ghost min-h-11" onClick={() => { setTitleDraft(title); setTitleEditing(false); }}>{t.mdCancel}</button></div> : <h1><button type="button" onClick={() => props.canEdit && setTitleEditing(true)} title={props.canEdit ? t.mdEdit : undefined}>{title || t.mdTitlePlaceholder}{props.canEdit && <Pencil size={17} aria-hidden="true" />}</button></h1>}</form></div>
+      <div className="meeting-detail-title-actions">{props.canEdit && <IconButton label={favorite ? t.removeFavorite : t.addFavorite} aria-pressed={favorite} onClick={() => void toggleFavorite()}><Star size={19} fill={favorite ? "currentColor" : "none"} /></IconButton>}{props.canShare && <button type="button" className="meeting-share-button" onClick={() => setShareOpen(true)}><Share2 size={16} />{t.mdShare}</button>}</div>
+    </header>
+    <div className="meeting-detail-meta">{props.uploaderName && <span>{t.wsUploadedBy.replace("{who}", props.uploaderName)}</span>}{props.parts.length > 1 && <span>{props.parts.length} {t.recPartsLabel} · {formatDuration(totalDuration)}</span>}{active.durationSec != null && props.parts.length === 1 && <span>{formatDuration(active.durationSec)}</span>}{props.speakerCodes.length > 0 && <span>{props.speakerCodes.length} {t.mdSpeakers}</span>}{active.transcript && <span>{active.transcript.trim().split(/\s+/).length.toLocaleString(props.locale)} {t.mdWords}</span>}{props.tags.map((tag) => <span className="meeting-detail-tag" key={tag}>{tag}</span>)}</div>
+    {props.parts.length > 1 && <section className="meeting-parts"><h2>{t.mdChapter}</h2><div>{props.parts.map((part, index) => <button key={part.id} type="button" aria-current={part.id === active.id ? "page" : undefined} className={part.id === active.id ? "is-active" : ""} onClick={() => setActiveId(part.id)}><span>{t.mdPart} {index + 1}</span><small>{formatDuration(part.durationSec) ?? "—"}</small></button>)}</div></section>}
+    <section className="meeting-audio-panel">
+      {active.audioDeleted ? <p role="status" className="meeting-audio-missing">{t.mdNoAudio}</p> : <>
+        <div className="meeting-audio-panel-top"><span className="meeting-audio-eyebrow"><span className="meeting-audio-live-dot" />{t.audioPlayback}</span><label className="meeting-follow-toggle"><input type="checkbox" checked={follow} onChange={(event) => setFollow(event.target.checked)} />{t.mdFollow}</label></div>
+        <div className="meeting-player-controls"><button type="button" className="meeting-skip-button" disabled={!audioUrl} onClick={() => seek((audio.current?.currentTime ?? 0) - 15)} aria-label={t.audioSkipBack}><RotateCcw size={17} /><small>15</small></button><button type="button" className="meeting-play-button" disabled={!audioUrl} onClick={togglePlayback} aria-label={playing ? t.pauseAudio : t.playAudio}>{playing ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" />}</button><button type="button" className="meeting-skip-button" disabled={!audioUrl} onClick={() => seek((audio.current?.currentTime ?? 0) + 15)} aria-label={t.audioSkipForward}><RotateCw size={17} /><small>15</small></button><div className="meeting-player-clock"><strong>{formatStamp(playTime + offset)}</strong><span>/</span>{formatDuration(active.durationSec) ?? "—"}</div><label className="meeting-speed-label">× <select value={speed} onChange={(event) => { const value = Number(event.target.value); setSpeed(value); if (audio.current) audio.current.playbackRate = value; }} aria-label={t.audioSpeed}>{[.75, 1, 1.25, 1.5, 2].map((value) => <option key={value} value={value}>{value}×</option>)}</select></label></div>
+        <input type="range" min={0} max={active.durationSec ?? 0} step={.1} value={Math.min(playTime, active.durationSec ?? 0)} onChange={(event) => { const value = Number(event.target.value); if (audio.current) audio.current.currentTime = value; setPlayTime(value); }} className="meeting-player-range" aria-label={t.audioPlayback} disabled={!audioUrl} />
+        <div className="meeting-segment-track" aria-hidden>{timelineMarkers.map((line) => <span key={line.key} style={{ background: `var(--speaker-${Math.min(speakerNumber(line.speaker ?? "s1"), 6)})` }} />)}</div>
+        {audioUrl ? <audio ref={audio} preload="none" src={audioUrl} className="meeting-audio-element" onTimeUpdate={(event) => setPlayTime(event.currentTarget.currentTime)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onLoadedMetadata={(event) => { event.currentTarget.playbackRate = speed; }} /> : <div className="meeting-audio-loading" role="status"><span className="meeting-spinner" />{t.audioPlayback}</div>}
       </>}</section>
 
     {active.status === "PROCESSING" && <section className="mt-6 rounded-2xl border border-line bg-surface p-5" aria-busy="true"><ol className="grid grid-cols-4 gap-2 text-center text-xs sm:text-sm">{[t.mdStageUploaded, t.mdStageTranscribing, t.mdStageAnalyzing, t.mdStageDone].map((label, index) => <li key={label} className={`rounded-lg px-2 py-3 ${index <= stageIndex ? "bg-accent-soft text-accent" : "bg-surface-2 text-muted"}`}>{label}</li>)}</ol><div className="mt-5 space-y-3"><span className="block h-4 w-2/3 animate-pulse rounded bg-fg/10"/><span className="block h-4 w-full animate-pulse rounded bg-fg/10"/><span className="block h-4 w-4/5 animate-pulse rounded bg-fg/10"/></div></section>}
     {active.status === "ERROR" && <section className="mt-6 rounded-xl border border-danger/25 bg-danger/[.04] p-4"><p role="alert" className="text-sm text-danger">{t[ERROR_KEYS[props.error ?? ""] ?? "errorProcessing"]}</p>{props.canEdit && <button className="btn btn-primary mt-3 min-h-11" onClick={() => void retry()}>{t.mdRetry}</button>}</section>}
 
-    <Tabs items={[{ id: "summary", label: t.mdSummary }, { id: "transcript", label: t.mdTranscript }, { id: "tasks", label: t.mdTasks }, { id: "ask", label: t.mdAsk }]} active={tab} className="mt-7" onChange={(id) => { if (id === "summary" || id === "transcript" || id === "tasks" || id === "ask") setTab(id); }} />
+    <Tabs items={[{ id: "summary", label: t.mdSummary }, { id: "transcript", label: t.mdTranscript }, { id: "tasks", label: t.mdTasks }, { id: "ask", label: t.mdAsk }]} active={tab} className="meeting-detail-tabs" onChange={(id) => { if (id === "summary" || id === "transcript" || id === "tasks" || id === "ask") setTab(id); }} />
 
-    {tab === "summary" && <div className="mt-6">
-      <div className="space-y-8">
-        <section><h2 className="text-sm font-semibold text-muted">{t.mdSummary}</h2><p className="mt-2 whitespace-pre-wrap font-serif text-xl leading-9">{active.summary ? applySpeakerNames(active.summary, speakerNames, props.locale) : t.mdNoSummary}</p></section>
-        {active.decisions.length > 0 && <section><h2 className="text-lg font-semibold">{t.mdDecisions}</h2><ul className="mt-3 space-y-2">{active.decisions.map((item, index) => <li key={index} className="rounded-xl border-b-2 border-(--hl) bg-surface p-4">✓ {applySpeakerNames(item, speakerNames, props.locale)}</li>)}</ul></section>}
-        {active.openQuestions.length > 0 && <section><h2 className="text-lg font-semibold">{t.mdOpenQuestions}</h2><ul className="mt-2 list-disc space-y-2 pl-5 text-muted">{active.openQuestions.map((item, index) => <li key={index}>{applySpeakerNames(item, speakerNames, props.locale)}</li>)}</ul></section>}
-      </div>
+    {tab === "summary" && <div className="meeting-summary-grid">
+      <section className="meeting-detail-card meeting-summary-card meeting-summary-primary"><div className="meeting-section-heading"><span><FileText size={17} /></span><h2>{t.mdSummary}</h2><button type="button" className="meeting-translate-action" onClick={() => void translateSummary()} disabled={summaryTranslating || active.status !== "DONE" || !active.summary} aria-busy={summaryTranslating}><span className="meeting-translate-action-icon">{summaryTranslating ? <LoaderCircle size={15} className="meeting-translate-spinner" /> : <Languages size={15} />}</span>{summaryTranslating ? t.translating : showTranslatedSummary ? t.showOriginal : translatedSummary ? t.showRu : t.translatePreferred}</button></div><p>{active.summary ? applySpeakerNames(showTranslatedSummary && translatedSummary ? translatedSummary.summary : active.summary, speakerNames, props.locale) : t.mdNoSummary}</p>{summaryTranslateError && <p className="meeting-translation-error" role="alert">{t.translationFailed}<button type="button" onClick={() => void translateSummary()}>{t.tryAgain}</button></p>}</section>
+      {(showTranslatedSummary && translatedSummary ? translatedSummary.decisions : active.decisions).length > 0 && <section className="meeting-detail-card meeting-summary-card"><div className="meeting-section-heading"><span><ListChecks size={17} /></span><h2>{t.mdDecisions}</h2><small>{(showTranslatedSummary && translatedSummary ? translatedSummary.decisions : active.decisions).length}</small></div><ul>{(showTranslatedSummary && translatedSummary ? translatedSummary.decisions : active.decisions).map((item, index) => <li key={index}>{applySpeakerNames(item, speakerNames, props.locale)}</li>)}</ul></section>}
+      {(showTranslatedSummary && translatedSummary ? translatedSummary.openQuestions : active.openQuestions).length > 0 && <section className="meeting-detail-card meeting-summary-card"><div className="meeting-section-heading"><span><MessagesSquare size={17} /></span><h2>{t.mdOpenQuestions}</h2><small>{(showTranslatedSummary && translatedSummary ? translatedSummary.openQuestions : active.openQuestions).length}</small></div><ul>{(showTranslatedSummary && translatedSummary ? translatedSummary.openQuestions : active.openQuestions).map((item, index) => <li key={index}>{applySpeakerNames(item, speakerNames, props.locale)}</li>)}</ul></section>}
     </div>}
 
-    {tab === "tasks" && <section className="app-card mt-6"><h2 className="text-lg font-semibold">{t.mdTasks}</h2>{active.tasks.length > 0 ? <ul className="mt-2 divide-y divide-line">{active.tasks.map((task) => <TaskItem key={task.id} id={`task-${task.id}`} task={task} locale={props.locale} labels={props.taskLabels} displayTitle={applySpeakerNames(task.title, speakerNames, props.locale)} displayOwner={task.owner ? applySpeakerNames(task.owner, speakerNames, props.locale) : null} readOnly={!props.canEdit} />)}</ul> : <p className="mt-2 text-sm text-muted">{t.noTasks}</p>}</section>}
+    {tab === "tasks" && <section className="meeting-detail-card meeting-tasks-panel"><div className="meeting-section-heading"><span><ListChecks size={17} /></span><h2>{t.mdTasks}</h2><small>{active.tasks.length}</small></div>{active.tasks.length > 0 ? <ul className="divide-y divide-line">{active.tasks.map((task) => <TaskItem key={task.id} id={`task-${task.id}`} task={task} locale={props.locale} labels={props.taskLabels} displayTitle={applySpeakerNames(task.title, speakerNames, props.locale)} displayOwner={task.owner ? applySpeakerNames(task.owner, speakerNames, props.locale) : null} readOnly={!props.canEdit} />)}</ul> : <p className="meeting-detail-empty">{t.noTasks}</p>}</section>}
 
     {tab === "transcript" && <section className="mt-6">
-      <div className="flex flex-wrap items-center gap-2"><label className="sr-only" htmlFor="transcript-search">{t.mdSearch}</label><input id="transcript-search" className="input min-w-48 flex-1" value={query} onChange={(event) => { setQuery(event.target.value); setMatchIndex(0); }} placeholder={t.mdSearch} /><span className="text-xs tabular-nums text-muted">{query ? searchMatches.length ? t.mdSearchCount.replace("{current}", String(Math.min(matchIndex + 1, searchMatches.length))).replace("{total}", String(searchMatches.length)) : t.mdSearchNone : ""}</span><button className="btn btn-ghost min-h-11" onClick={() => setTranslated("")}>{t.showOriginal}</button><button className="btn btn-ghost min-h-11" onClick={() => void translateTranscript()}>{t.mdTranslate}</button>
+      <div className="meeting-transcript-toolbar"><label className="sr-only" htmlFor="transcript-search">{t.mdSearch}</label><input id="transcript-search" className="input min-w-48 flex-1" value={query} onChange={(event) => { setQuery(event.target.value); setMatchIndex(0); }} placeholder={t.mdSearch} /><span className="text-xs tabular-nums text-muted">{query ? searchMatches.length ? t.mdSearchCount.replace("{current}", String(Math.min(matchIndex + 1, searchMatches.length))).replace("{total}", String(searchMatches.length)) : t.mdSearchNone : ""}</span><button className="btn btn-ghost min-h-11" onClick={() => setTranslated("")}>{t.showOriginal}</button><button className="btn btn-ghost min-h-11" onClick={() => void translateTranscript()}><Captions size={16} />{t.mdTranslate}</button>
         {props.canEdit && <button className="btn btn-ghost min-h-11" onClick={() => { setTranscriptDraft(active.transcript ?? ""); setEditingTranscript((value) => !value); }}>{editingTranscript ? t.mdCancel : t.mdEdit}</button>}
         {!editingTranscript && <><button className="btn btn-ghost min-h-11" onClick={() => exportNotes("txt")}>{t.mdExportTxt}</button><button className="btn btn-ghost min-h-11" onClick={exportSubtitles}>{t.mdExportSrt}</button></>}
       </div>
@@ -285,10 +327,10 @@ export function MeetingDetailClient(props: Props) {
       </>}
     </section>}
 
-    {tab === "ask" && <section className="mt-6"><div className="flex flex-wrap gap-2">{[t.mdHintDecision, t.mdHintOwner, t.mdHintRisk].map((hint) => <button key={hint} className="btn btn-ghost min-h-11" onClick={() => void ask(hint)}>{hint}</button>)}</div><form className="mt-3 flex gap-2" onSubmit={(event) => { event.preventDefault(); void ask(); }}><input className="input min-w-0 flex-1" value={askText} onChange={(event) => setAskText(event.target.value)} placeholder={t.mdAskPlaceholder} maxLength={500} /><button className="btn btn-primary min-h-11" disabled={asking || !askText.trim()}>{asking ? t.mdAskSearching : t.mdAskButton}</button></form>{askAnswer && <article className="mt-5 rounded-xl border border-line p-4"><p className="whitespace-pre-wrap leading-7">{askAnswer}</p>{askSources.map((source, index) => <button key={`${source.start}-${index}`} className="mt-3 block w-full rounded-lg border border-line p-3 text-left hover:bg-surface-2" onClick={() => seek(source.start)}><span className="font-mono text-xs text-accent">{clock(source.start + offset)}–{clock(source.end + offset)}</span><span className="mt-1 block">“{source.quote}”</span><span className="mt-1 block text-xs text-accent">{t.mdAskSources}</span></button>)}</article>}</section>}
+    {tab === "ask" && <section className="meeting-detail-card meeting-ask-panel"><div className="meeting-section-heading"><span><MessagesSquare size={17} /></span><h2>{t.mdAsk}</h2></div><div className="meeting-ask-shortcuts">{[t.mdHintDecision, t.mdHintOwner, t.mdHintRisk].map((hint) => <button key={hint} className="btn btn-ghost min-h-11" onClick={() => void ask(hint)}>{hint}</button>)}</div><form className="meeting-ask-form" onSubmit={(event) => { event.preventDefault(); void ask(); }}><input className="input min-w-0 flex-1" value={askText} onChange={(event) => setAskText(event.target.value)} placeholder={t.mdAskPlaceholder} maxLength={500} /><button className="btn btn-primary min-h-11" disabled={asking || !askText.trim()}>{asking ? t.mdAskSearching : t.mdAskButton}</button></form>{askAnswer && <article className="meeting-ask-answer"><p className="whitespace-pre-wrap leading-7">{askAnswer}</p>{askSources.map((source, index) => <button key={`${source.start}-${index}`} className="mt-3 block w-full rounded-lg border border-line p-3 text-left hover:bg-surface-2" onClick={() => seek(source.start)}><span className="font-mono text-xs text-accent">{clock(source.start + offset)}–{clock(source.end + offset)}</span><span className="mt-1 block">“{source.quote}”</span><span className="mt-1 block text-xs text-accent">{t.mdAskSources}</span></button>)}</article>}</section>}
 
-    <div className="mt-8 flex flex-wrap gap-2 border-t border-line pt-5">
-      <button className="btn btn-ghost min-h-11" onClick={() => void navigator.clipboard.writeText([title, active.recordedAt ? formatDateTime(new Date(active.recordedAt), props.locale, props.timeZone, true) : "", active.summary ? applySpeakerNames(active.summary, speakerNames, props.locale) : "", ...active.decisions.map((item) => applySpeakerNames(item, speakerNames, props.locale))].join("\n\n")).then(() => toast({ message: t.mdCopied }))}>{t.mdCopyNotes}</button><button className="btn btn-ghost min-h-11" onClick={() => exportNotes("md")}>{t.mdExportMd}</button><button className="btn btn-ghost min-h-11" onClick={() => exportNotes("txt")}>{t.mdExportTxt}</button><button className="btn btn-ghost min-h-11" onClick={exportSubtitles}>{t.mdExportSrt}</button>{props.canShare && <button className="btn btn-ghost min-h-11" onClick={() => setShareOpen(true)}>{t.mdShare}</button>}{props.canDelete && <button className="btn btn-ghost min-h-11 text-danger" onClick={scheduleDelete}>{t.mdDelete}</button>}
+    <div className="meeting-detail-footer">
+      <button className="btn btn-ghost min-h-11" onClick={() => void navigator.clipboard.writeText([title, active.recordedAt ? formatDateTime(new Date(active.recordedAt), props.locale, props.timeZone, true) : "", active.summary ? applySpeakerNames(active.summary, speakerNames, props.locale) : "", ...active.decisions.map((item) => applySpeakerNames(item, speakerNames, props.locale))].join("\n\n")).then(() => toast({ message: t.mdCopied }))}>{t.mdCopyNotes}</button><button className="btn btn-ghost min-h-11" onClick={() => exportNotes("md")}>{t.mdExportMd}</button><button className="btn btn-ghost min-h-11" onClick={() => exportNotes("txt")}>{t.mdExportTxt}</button><button className="btn btn-ghost min-h-11" onClick={exportSubtitles}>{t.mdExportSrt}</button>{props.canDelete && <button className="btn btn-ghost min-h-11 text-danger" onClick={scheduleDelete}><Trash2 size={16} />{t.mdDelete}</button>}
     </div>
     <ShareSheet open={shareOpen} onClose={() => setShareOpen(false)} meetingId={id} title={title} t={t} locale={props.locale} timeZone={props.timeZone} />
     <ConfirmSheet open={deleteConfirmOpen} onClose={() => { if (!deleting) setDeleteConfirmOpen(false); }} title={t.mdDelete} closeLabel={t.mdCancel} cancelLabel={t.mdCancel} confirmLabel={deleting ? t.deleting : t.mdDelete} onConfirm={() => void confirmDelete()}>{deleteError || t.deleteConfirm}</ConfirmSheet>

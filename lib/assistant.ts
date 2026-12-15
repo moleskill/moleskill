@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { chat, parseJsonLoose } from "@/lib/groq";
 import type { Lang } from "@/lib/i18n-types";
+import { LANGUAGE_INFO } from "@/lib/languages";
 
 export type TaskScope = "open" | "today" | "week" | "overdue";
 export type Route =
@@ -58,7 +59,7 @@ const words = {
   },
 } as const;
 
-export const assistantText = (lang: Lang) => words[lang];
+export const assistantText = (lang: Lang) => words[lang as "ru" | "en"] ?? words.en;
 
 export type TaskItem = { id: string; title: string; owner: string | null; dueLabel: string | null; overdue: boolean };
 export type TaskAnswer = { answer: string; speech: string; tasks: TaskItem[] };
@@ -67,7 +68,7 @@ const addDays = (key: string, days: number) => new Date(Date.parse(`${key}T00:00
 
 /** Open tasks of one workspace. The wording is built here, not by the model: task titles come from recordings and are never fed back to an LLM. */
 export async function answerTasks(workspaceId: string, scope: TaskScope, owner: string | null, today: string, lang: Lang): Promise<TaskAnswer> {
-  const text = words[lang];
+  const text = words[lang as "ru" | "en"] ?? words.en;
   const start = new Date(`${today}T00:00:00Z`);
   const due =
     scope === "today" ? { dueDate: start }
@@ -79,7 +80,7 @@ export async function answerTasks(workspaceId: string, scope: TaskScope, owner: 
     prisma.task.count({ where }),
     prisma.task.findMany({ where, orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { id: "asc" }], take: 12, select: { id: true, title: true, owner: true, dueDate: true } }),
   ]);
-  const format = new Intl.DateTimeFormat(lang === "ru" ? "ru-RU" : "en-US", { day: "numeric", month: "long", timeZone: "UTC" });
+  const format = new Intl.DateTimeFormat(LANGUAGE_INFO[lang].intl, { day: "numeric", month: "long", timeZone: "UTC" });
   const tasks: TaskItem[] = rows.map((r) => ({
     id: r.id, title: r.title, owner: r.owner,
     dueLabel: r.dueDate ? format.format(r.dueDate) : null,

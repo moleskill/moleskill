@@ -40,7 +40,7 @@ export default function proxy(request: NextRequest) {
     response.headers.set("Referrer-Policy", "no-referrer");
     return response;
   }
-  if (api || path.startsWith("/dashboard") || path.startsWith("/login") || path.startsWith("/register") || path.startsWith("/invite/")) return NextResponse.next();
+  if (api || path === "/onboarding" || path.startsWith("/dashboard") || path.startsWith("/login") || path.startsWith("/register") || path.startsWith("/invite/")) return NextResponse.next();
   return intl(request);
 }
 

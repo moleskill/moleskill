@@ -1,6 +1,7 @@
 import { Shortcuts } from "@/components/shortcuts";
 import { requireContext } from "@/lib/context";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { getT } from "@/lib/i18n";
 import { DashNav } from "@/components/dash-nav";
 import { TzCookie } from "@/components/tz-cookie";
@@ -10,9 +11,11 @@ import { Logo } from "@/components/logo";
 import { LogoutButton } from "@/components/logout-button";
 import { DismissMenus } from "@/components/ui/dismiss-menus";
 import styles from "./dashboard.module.css";
+import { isProfileComplete } from "@/lib/profile";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const [ctx, { t, lang }] = await Promise.all([requireContext(), getT()]);
+  if (!isProfileComplete(ctx.user)) redirect("/onboarding");
   const recordingCount = await import("@/lib/prisma").then(({ prisma }) => prisma.meeting.count({ where: { workspaceId: ctx.workspace.id } }));
   return <ToastProvider><div className={`dashboard-shell min-h-dvh ${styles.root}`} data-app-locale={lang}>
     <Shortcuts /><DismissMenus /><TzCookie />
@@ -27,9 +30,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
           { href: "/dashboard/calendar", label: t.navCalendar, icon: "calendar" },
           { href: "/dashboard/analytics", label: t.navAnalytics, icon: "analytics" },
           { href: "/dashboard/assistant", label: t.navAssistant, icon: "assistant" },
-          { href: "/dashboard/workspace", label: t.navSettings, icon: "settings" },
+          { href: "/dashboard/profile", label: t.navSettings, icon: "settings" },
         ]} />
-        <details className="sidebar-user"><summary aria-label={ctx.user.email}><span className="sidebar-user-avatar" aria-hidden="true">{ctx.user.email.slice(0, 1).toUpperCase()}</span></summary><div className="sidebar-account-menu"><span className="rail-account-email">{ctx.user.email}</span><LogoutButton label={t.logout} /></div></details>
+        <details className="sidebar-user"><summary aria-label={ctx.user.email}>{ctx.user.avatarPath ? <img className="sidebar-user-avatar" src="/api/profile/avatar" alt="" /> : <span className="sidebar-user-avatar" aria-hidden="true">{(ctx.user.firstName?.[0] ?? ctx.user.email[0] ?? "M").toUpperCase()}</span>}</summary><div className="sidebar-account-menu"><span className="rail-account-email">{ctx.user.email}</span><Link className="rail-account-profile" href="/dashboard/profile">{t.profileMenu}</Link><LogoutButton label={t.logout} /></div></details>
       </aside>
       <main className="dashboard-content">{children}</main>
     </div>

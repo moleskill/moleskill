@@ -10,7 +10,7 @@ const META = {
   en: { title: "MoleSkill — meeting minutes in a minute", description: "Upload a meeting recording and get a summary, decisions and action items with due dates." },
 } as const;
 
-export const metadata: Metadata = { ...META.ru, alternates: { languages: { ru: "/ru", en: "/en" } } };
+export const metadata: Metadata = { ...META.ru };
 
 export const viewport: Viewport = {
   themeColor: [

@@ -27,4 +27,4 @@ export function normalizeCode(value: unknown): string | null {
   return /^\d{6}$/.test(code) ? code : null;
 }
 
-export const asLang = (value: unknown): "ru" | "en" => (value === "en" ? "en" : "ru");
+export { asLang } from "@/lib/languages";

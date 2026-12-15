@@ -55,6 +55,7 @@
 .root :global(.sidebar-user summary) { display:grid; width:3rem; height:3rem; place-items:center; list-style:none; cursor:pointer; }
 .root :global(.sidebar-user summary::-webkit-details-marker) { display:none; }
 .root :global(.sidebar-user-avatar) { display:grid; width:2.55rem; height:2.55rem; place-items:center; border:2px solid white; border-radius:50%; background:linear-gradient(145deg,#c1b1f6,#7658d6); color:white; font-weight:700; box-shadow:0 2px 10px #33215225; }
+.root :global(img.sidebar-user-avatar) { object-fit:cover; }
 .root :global(.sidebar-account-menu) { position:absolute; z-index:100; bottom:.3rem; left:calc(100% + .8rem); display:grid; min-width:14rem; gap:.65rem; border:1px solid var(--app-line); border-radius:1rem; background:white; padding:1rem; box-shadow:var(--app-shadow); }
 .root :global(.rail-account-email) { overflow:hidden; color:var(--app-muted); font-size:.72rem; text-overflow:ellipsis; }
 .root :global(.sidebar-privacy), .root :global(.quota-sidebar) { display:none; }
@@ -205,6 +206,16 @@
 .root :global(.app-tabs a) { border-radius:.7rem; padding:.55rem .8rem; color:#847c92; font-size:.72rem; }
 .root :global(.app-tabs a.is-active) { background:#eee9ff; color:#6849ca; font-weight:650; }
 .root :global(.task-list-card), .root :global(.cal-layout > *), .root :global(.ws-card), .root :global(.answer-card), .root :global(.ai-stage), .root :global(.new-meeting-record-panel), .root :global(.new-meeting-upload-panel), .root :global(.meeting-detail-card) { border-color:#eae6f1; border-radius:1.15rem; background:rgba(255,255,255,.88); box-shadow:var(--app-shadow); }
+.root :global(.meeting-summary-card .meeting-section-heading) { display:flex; align-items:center; flex-wrap:wrap; gap:.6rem; }
+.root :global(.meeting-summary-card .meeting-section-heading h2) { flex:1; }
+.root :global(.meeting-translate-action) { display:inline-flex; min-height:2.25rem; align-items:center; justify-content:center; gap:.45rem; border:1px solid #e4dcf7; border-radius:.72rem; background:linear-gradient(135deg,#faf8ff,#f2effc); padding:0 .75rem; color:#6649bf; font-size:.69rem; font-weight:650; white-space:nowrap; transition:border-color .16s,background .16s,transform .16s; }
+.root :global(.meeting-translate-action:hover:not(:disabled)) { transform:translateY(-1px); border-color:#cdbff0; background:#f0ebff; }
+.root :global(.meeting-translate-action:disabled) { cursor:wait; opacity:.72; }
+.root :global(.meeting-translate-action-icon) { display:grid; width:1.55rem; height:1.55rem; place-items:center; border-radius:.5rem; background:#e9e2fb; }
+.root :global(.meeting-translate-spinner) { animation:meeting-translation-spin .8s linear infinite; }
+.root :global(.meeting-translation-error) { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; margin-top:.75rem; border:1px solid #f1d3d3; border-radius:.7rem; background:#fff8f8; padding:.6rem .75rem; color:#a44848; font-size:.72rem; }
+.root :global(.meeting-translation-error button) { color:#703f9d; font-weight:700; text-decoration:underline; text-underline-offset:2px; }
+@keyframes meeting-translation-spin { to { transform:rotate(360deg); } }
 .root :global(.task-section > h2) { font-size:.82rem; }
 .root :global(.input), .root :global(input.input), .root :global(select.input), .root :global(textarea.input) { border-color:#e4dfec; border-radius:.75rem; background:#fff; color:#302a40; }
 .root :global(.btn-primary) { border:0; border-radius:.78rem; background:linear-gradient(135deg,#8767eb,#6747d1); color:white; box-shadow:0 5px 13px #7253d426; }
@@ -277,6 +288,55 @@
 .root :global(.dashboard-page-heading > div:first-child) { min-width:0; }
 .root :global(.dashboard-page-heading .page-title) { line-height:1.12; overflow-wrap:anywhere; }
 .root :global(.dashboard-subtitle), .root :global(.page-subtitle) { max-width:62rem; line-height:1.7; }
+
+/* Calendar: give the month grid and the selected-day agenda one clear hierarchy. */
+.root :global(.cal-callout) { border-radius:1rem; background:linear-gradient(110deg,#fff9ed,#fffdf9); box-shadow:0 6px 18px #6b4a1410; }
+.root :global(.cal-toolbar) { align-items:center; margin:1.35rem 0 1rem; border:1px solid #eae6f1; border-radius:1.2rem; background:linear-gradient(110deg,#fff,#faf8ff); padding:1rem 1.15rem; box-shadow:0 8px 24px #3b2d5508; }
+.root :global(.cal-month) { color:#2c2541; font-size:clamp(1.45rem,2.4vw,1.9rem); letter-spacing:-.055em; }
+.root :global(.cal-month-stats) { gap:.45rem; margin-top:.75rem; }
+.root :global(.cal-month-stats span) { min-height:1.6rem; gap:.35rem; border:1px solid #eeebf2; border-radius:99px; background:#fff; padding:0 .55rem; font-size:.66rem; }
+.root :global(.cal-nav) { gap:.4rem; }
+.root :global(.cal-nav .btn-icon) { width:2.55rem; height:2.55rem; border:1px solid #e8e3ef; border-radius:.8rem; background:#fff; color:#716786; }
+.root :global(.cal-nav .btn-icon:hover) { border-color:#d6ccf0; background:#f7f4ff; color:#6748c5; }
+.root :global(.cal-nav [data-cal-today]) { min-height:2.55rem; border:1px solid #e4ddf2; border-radius:.8rem; background:#f8f6fc; color:#5e5278; font-weight:650; }
+.root :global(.cal-controls) { align-items:center; margin:0 0 .85rem; }
+.root :global(.cal-seg) { border-color:#e9e5ef; border-radius:.82rem; background:#f1eff5; padding:.22rem; }
+.root :global(.cal-seg a) { min-height:2.35rem; padding-inline:.85rem; font-size:.73rem; }
+.root :global(.cal-seg a[aria-current="true"]) { border:1px solid #fff; border-radius:.64rem; background:#fff; color:#6045b6; box-shadow:0 2px 6px #30224710; }
+.root :global(.cal-layout) { grid-template-columns:minmax(0,1fr) minmax(19rem,21rem); gap:1rem; }
+.root :global(.cal-board) { border-radius:1.2rem; background:#fff; }
+.root :global(.cal-weekdays) { padding:.2rem .35rem; }
+.root :global(.cal-weekdays span) { padding:.75rem .6rem; color:#827b90; font-size:.62rem; font-weight:720; letter-spacing:.1em; }
+.root :global(.cal-day) { min-height:7rem; gap:.45rem; padding:.55rem; background:#fff; }
+.root :global(.cal-day:hover) { z-index:1; background:#faf9fd; }
+.root :global(.cal-day[data-muted]) { background:#fbfafc; opacity:.58; }
+.root :global(.cal-day[data-selected]) { z-index:2; border-radius:.45rem; background:linear-gradient(145deg,#f4f0ff,#fbfaff); box-shadow:inset 0 0 0 1.5px #886be0; }
+.root :global(.cal-num) { width:1.85rem; height:1.85rem; color:#625b70; font-size:.78rem; font-weight:650; }
+.root :global(.cal-day[aria-current="date"] .cal-num) { background:linear-gradient(145deg,#8769e1,#6547c2); color:#fff; box-shadow:0 3px 8px #6948c334; }
+.root :global(.cal-chip) { border-left-width:3px; border-radius:.42rem; padding:.22rem .4rem; font-size:.62rem; }
+.root :global(.cal-panel) { top:1rem; border-radius:1.2rem; background:#fff; }
+.root :global(.cal-panel-head) { border-bottom-color:#eeeaf3; background:linear-gradient(115deg,#fbfaff,#fff); padding:1.15rem 1.2rem; }
+.root :global(.cal-panel-weekday) { color:#8269bd; font-size:.68rem; font-weight:700; letter-spacing:.08em; text-transform:uppercase; }
+.root :global(.cal-panel-head h2) { margin-top:.25rem; color:#2d2740; font-size:1.4rem; letter-spacing:-.045em; }
+.root :global(.cal-panel details) { border-color:#eeeaf3; border-radius:.9rem; background:#fdfcff; padding:.85rem; }
+.root :global(.cal-panel details > summary) { display:grid; gap:.35rem; }
+.root :global(.cal-empty) { min-height:14rem; justify-content:center; }
+@media (max-width:900px) {
+  .root :global(.cal-layout) { grid-template-columns:minmax(0,1fr); }
+  .root :global(.cal-panel) { position:static; }
+  .root :global(.cal-day) { min-height:6rem; }
+}
+@media (max-width:640px) {
+  .root :global(.cal-toolbar) { align-items:flex-start; flex-direction:column; gap:.8rem; padding:.9rem; }
+  .root :global(.cal-nav) { width:100%; }
+  .root :global(.cal-nav [data-cal-today]) { margin-left:auto; }
+  .root :global(.cal-month-stats) { gap:.3rem; }
+  .root :global(.cal-month-stats span) { padding-inline:.4rem; font-size:.6rem; }
+  .root :global(.cal-day) { min-height:3.8rem; padding:.25rem; }
+  .root :global(.cal-num) { width:1.65rem; height:1.65rem; font-size:.72rem; }
+  .root :global(.cal-controls) { gap:.45rem; }
+  .root :global(.cal-seg a) { min-height:2.1rem; font-size:.66rem; }
+}
 .root :global(.task-stat-grid), .root :global(.dashboard-stats) { grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:1rem; }
 .root :global(.task-stat-card), .root :global(.overview-card) { min-width:0; padding:1.1rem 1.25rem; }
 .root :global(.app-panel), .root :global(.app-card), .root :global(.answer-card), .root :global(.task-list-card), .root :global(.ws-card) { min-width:0; padding:clamp(1rem,2vw,1.5rem); }
@@ -395,4 +455,126 @@
   .root :global(.home-hero h1) { max-width:18ch; font-size:2rem; }
   .root :global(.home-quota-viz) { grid-template-columns:6.5rem minmax(0,1fr); gap:.75rem; }
   .root :global(.home-quota-ring) { width:6.5rem; }
+}
+
+/* Meeting detail: a calm editorial header, focused player and readable content panels. */
+.root :global(.meeting-detail-page) { max-width:76rem; padding-bottom:3rem; }
+.root :global(.meeting-detail-nav) { display:flex; align-items:center; justify-content:space-between; gap:.75rem; margin-bottom:1.35rem; }
+.root :global(.meeting-back-link), .root :global(.meeting-neighbor-link) { display:inline-flex; min-height:2.45rem; align-items:center; justify-content:center; gap:.4rem; border:1px solid var(--line); border-radius:.8rem; background:var(--surface); padding:.55rem .8rem; color:var(--muted); font-size:.76rem; font-weight:600; transition:border-color .15s,background .15s,color .15s,transform .15s; }
+.root :global(.meeting-back-link:hover), .root :global(.meeting-neighbor-link:hover) { transform:translateY(-1px); border-color:var(--line-strong); background:var(--surface-2); color:var(--fg); }
+.root :global(.meeting-neighbor-nav) { display:flex; gap:.4rem; }
+.root :global(.meeting-neighbor-link) { width:2.45rem; padding:0; font-size:1.1rem; }
+.root :global(.meeting-date-header) { display:flex; min-height:5.2rem; align-items:center; gap:1rem; border-bottom:1px solid var(--line); padding:0 0 1.25rem; }
+.root :global(.meeting-date-copy) { display:grid; gap:.3rem; color:var(--muted); font-size:.78rem; }
+.root :global(.meeting-date-copy a) { width:fit-content; color:var(--accent); font-size:.73rem; font-weight:620; }
+.root :global(.meeting-date-copy a:hover) { text-decoration:underline; text-underline-offset:3px; }
+.root :global(.meeting-week-strip) { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:.45rem; margin:1rem 0 0; }
+.root :global(.meeting-week-day) { display:grid; min-height:4rem; align-content:center; justify-items:center; gap:.2rem; border:1px solid transparent; border-radius:.9rem; color:var(--muted); transition:background .15s,border-color .15s,color .15s; }
+.root :global(.meeting-week-day:hover) { border-color:var(--line); background:var(--surface); color:var(--fg); }
+.root :global(.meeting-week-day span) { font-size:.65rem; font-weight:560; text-transform:capitalize; }
+.root :global(.meeting-week-day strong) { color:var(--fg); font-size:.88rem; font-variant-numeric:tabular-nums; }
+.root :global(.meeting-week-day i) { width:.25rem; height:.25rem; border-radius:50%; background:transparent; }
+.root :global(.meeting-week-day i.has-meeting) { background:var(--accent); }
+.root :global(.meeting-week-day.is-current) { border-color:color-mix(in srgb,var(--accent) 24%,var(--line)); background:var(--accent-soft); color:var(--accent); }
+.root :global(.meeting-week-day.is-current strong) { color:var(--accent); }
+.root :global(.meeting-detail-content) { margin-top:1.45rem; }
+.root :global(.meeting-detail-titlebar) { display:flex; align-items:flex-start; justify-content:space-between; gap:1rem; }
+.root :global(.meeting-detail-title-main) { display:grid; min-width:0; gap:.55rem; }
+.root :global(.meeting-detail-status) { display:inline-flex; width:fit-content; align-items:center; gap:.4rem; border:1px solid var(--line); border-radius:999px; background:var(--surface); padding:.26rem .55rem; color:var(--muted); font-size:.66rem; font-weight:650; }
+.root :global(.meeting-detail-status i) { width:.38rem; height:.38rem; border-radius:50%; background:currentColor; }
+.root :global(.meeting-detail-status.is-done) { border-color:color-mix(in srgb,var(--ok) 30%,var(--line)); background:color-mix(in srgb,var(--ok) 7%,var(--surface)); color:var(--ok); }
+.root :global(.meeting-detail-status.is-processing) { border-color:color-mix(in srgb,var(--accent) 27%,var(--line)); background:var(--accent-soft); color:var(--accent); }
+.root :global(.meeting-detail-status.is-error) { border-color:color-mix(in srgb,var(--danger) 28%,var(--line)); background:color-mix(in srgb,var(--danger) 6%,var(--surface)); color:var(--danger); }
+.root :global(.meeting-detail-title-form h1) { margin:0; }
+.root :global(.meeting-detail-title-form h1 button) { display:flex; align-items:center; gap:.6rem; color:var(--fg); font-family:var(--font-literata),Georgia,serif; font-size:clamp(1.7rem,3.4vw,2.55rem); font-weight:650; line-height:1.15; letter-spacing:-.045em; text-align:left; overflow-wrap:anywhere; }
+.root :global(.meeting-detail-title-form h1 button svg) { flex:none; color:var(--muted); opacity:0; transition:opacity .15s,color .15s; }
+.root :global(.meeting-detail-title-form h1 button:hover svg) { color:var(--accent); opacity:1; }
+.root :global(.meeting-title-edit) { display:flex; flex-wrap:wrap; gap:.45rem; }
+.root :global(.meeting-detail-title-actions) { display:flex; flex:none; align-items:center; gap:.45rem; }
+.root :global(.meeting-detail-title-actions .app-icon-button) { width:2.7rem; height:2.7rem; border:1px solid var(--line); border-radius:.85rem; background:var(--surface); color:var(--muted); }
+.root :global(.meeting-detail-title-actions .app-icon-button[aria-pressed="true"]) { border-color:#eadb9b; background:#fff8dc; color:#b48117; }
+.root :global(.meeting-share-button) { display:inline-flex; min-height:2.7rem; align-items:center; gap:.45rem; border:1px solid var(--line); border-radius:.85rem; background:var(--surface); padding:0 .8rem; color:var(--fg); font-size:.76rem; font-weight:620; transition:background .15s,border-color .15s; }
+.root :global(.meeting-share-button:hover) { border-color:var(--line-strong); background:var(--surface-2); }
+.root :global(.meeting-detail-meta) { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; margin-top:.85rem; color:var(--muted); font-size:.72rem; }
+.root :global(.meeting-detail-meta > span) { border:1px solid var(--line); border-radius:999px; background:color-mix(in srgb,var(--surface) 84%,transparent); padding:.28rem .58rem; }
+.root :global(.meeting-detail-meta > .meeting-detail-tag) { border-color:transparent; background:var(--accent-soft); color:var(--accent); }
+.root :global(.meeting-parts) { margin-top:1.15rem; }
+.root :global(.meeting-parts h2) { margin-bottom:.5rem; color:var(--muted); font-size:.66rem; font-weight:700; letter-spacing:.09em; text-transform:uppercase; }
+.root :global(.meeting-parts > div) { display:flex; flex-wrap:wrap; gap:.45rem; }
+.root :global(.meeting-parts button) { display:flex; min-height:2.7rem; align-items:center; gap:.55rem; border:1px solid var(--line); border-radius:.8rem; background:var(--surface); padding:.4rem .7rem; color:var(--fg); font-size:.75rem; }
+.root :global(.meeting-parts button small) { color:var(--muted); font-variant-numeric:tabular-nums; }
+.root :global(.meeting-parts button.is-active) { border-color:color-mix(in srgb,var(--accent) 34%,var(--line)); background:var(--accent-soft); color:var(--accent); }
+.root :global(.meeting-parts button.is-active small) { color:var(--accent); }
+.root :global(.meeting-audio-panel) { position:relative; margin-top:1.15rem; overflow:hidden; border:1px solid color-mix(in srgb,var(--accent) 18%,var(--line)); border-radius:1.25rem; background:linear-gradient(135deg,color-mix(in srgb,var(--accent-soft) 80%,var(--surface)),var(--surface) 70%); padding:1.05rem 1.2rem 1.1rem; box-shadow:0 12px 30px color-mix(in srgb,var(--accent) 7%,transparent); }
+.root :global(.meeting-audio-panel-top) { display:flex; align-items:center; justify-content:space-between; gap:1rem; }
+.root :global(.meeting-audio-eyebrow) { display:inline-flex; align-items:center; gap:.45rem; color:var(--muted); font-size:.68rem; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }
+.root :global(.meeting-audio-live-dot) { width:.45rem; height:.45rem; border-radius:50%; background:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 12%,transparent); }
+.root :global(.meeting-follow-toggle) { display:flex; min-height:2rem; align-items:center; gap:.4rem; color:var(--muted); font-size:.7rem; }
+.root :global(.meeting-follow-toggle input) { width:.95rem; height:.95rem; }
+.root :global(.meeting-player-controls) { display:flex; align-items:center; gap:.55rem; margin-top:.75rem; }
+.root :global(.meeting-play-button) { display:grid; width:2.75rem; height:2.75rem; flex:none; place-items:center; border:0; border-radius:50%; background:linear-gradient(145deg,#8464eb,#6342d0); color:white; box-shadow:0 5px 12px #6848cf40; transition:transform .15s,box-shadow .15s; }
+.root :global(.meeting-play-button:hover:not(:disabled)) { transform:scale(1.05); box-shadow:0 7px 17px #6848cf50; }
+.root :global(.meeting-play-button:disabled), .root :global(.meeting-skip-button:disabled) { cursor:wait; opacity:.45; }
+.root :global(.meeting-skip-button) { position:relative; display:grid; width:2.35rem; height:2.35rem; flex:none; place-items:center; border-radius:.7rem; color:var(--muted); }
+.root :global(.meeting-skip-button:hover:not(:disabled)) { background:color-mix(in srgb,var(--accent) 8%,transparent); color:var(--accent); }
+.root :global(.meeting-skip-button small) { position:absolute; bottom:.25rem; font-size:.48rem; font-weight:700; }
+.root :global(.meeting-player-clock) { display:flex; align-items:baseline; gap:.32rem; margin-left:auto; color:var(--muted); font-size:.7rem; font-variant-numeric:tabular-nums; }
+.root :global(.meeting-player-clock strong) { color:var(--fg); font-size:.78rem; }
+.root :global(.meeting-speed-label) { display:flex; align-items:center; gap:.2rem; color:var(--muted); font-size:.68rem; }
+.root :global(.meeting-speed-label select) { width:3.9rem; height:2rem; border:1px solid var(--line); border-radius:.6rem; background:var(--surface); padding:0 .3rem; color:var(--fg); font-size:.68rem; }
+.root :global(.meeting-player-range) { display:block; width:100%; height:.45rem; margin:.7rem 0 .35rem; accent-color:var(--accent); cursor:pointer; }
+.root :global(.meeting-player-range:disabled) { cursor:wait; opacity:.5; }
+.root :global(.meeting-segment-track) { display:flex; height:.32rem; gap:2px; overflow:hidden; border-radius:99px; background:color-mix(in srgb,var(--line) 65%,transparent); }
+.root :global(.meeting-segment-track span) { min-width:2px; flex:1; border-radius:99px; opacity:.72; }
+.root :global(.meeting-audio-element) { display:none; }
+.root :global(.meeting-audio-loading) { display:flex; align-items:center; gap:.5rem; margin-top:.7rem; color:var(--muted); font-size:.72rem; }
+.root :global(.meeting-detail-tabs) { display:flex; gap:.35rem; margin-top:1.25rem; overflow-x:auto; border:1px solid var(--line); border-radius:1rem; background:var(--surface); padding:.35rem; }
+.root :global(.meeting-detail-tabs button) { display:inline-flex; min-height:2.55rem; flex:none; align-items:center; justify-content:center; border-radius:.72rem; padding:0 .9rem; color:var(--muted); font-size:.76rem; font-weight:620; transition:background .15s,color .15s,box-shadow .15s; }
+.root :global(.meeting-detail-tabs button:hover) { color:var(--fg); }
+.root :global(.meeting-detail-tabs button.is-active) { background:var(--accent-soft); color:var(--accent); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 14%,transparent); }
+.root :global(.meeting-summary-grid) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.85rem; margin-top:.85rem; }
+.root :global(.meeting-detail-page .meeting-detail-card) { min-width:0; border-color:var(--line); border-radius:1.1rem; background:var(--surface); padding:1.15rem 1.25rem; box-shadow:var(--shadow-xs),0 9px 25px color-mix(in srgb,var(--fg) 4%,transparent); }
+.root :global(.meeting-summary-primary) { grid-column:1 / -1; border-color:color-mix(in srgb,var(--accent) 16%,var(--line)); background:linear-gradient(145deg,color-mix(in srgb,var(--accent-soft) 50%,var(--surface)),var(--surface) 65%); }
+.root :global(.meeting-section-heading) { display:flex; align-items:center; gap:.55rem; margin-bottom:.75rem; }
+.root :global(.meeting-section-heading > span) { display:grid; width:1.9rem; height:1.9rem; flex:none; place-items:center; border:1px solid color-mix(in srgb,var(--accent) 14%,var(--line)); border-radius:.65rem; background:var(--accent-soft); color:var(--accent); }
+.root :global(.meeting-section-heading h2) { margin:0; color:var(--fg); font-size:.86rem; font-weight:680; }
+.root :global(.meeting-section-heading small) { display:grid; min-width:1.35rem; height:1.35rem; place-items:center; margin-left:auto; border-radius:99px; background:var(--surface-2); color:var(--muted); font-size:.65rem; font-variant-numeric:tabular-nums; }
+.root :global(.meeting-summary-card > p) { max-width:72ch; margin:0; color:var(--fg); font-family:var(--font-literata),Georgia,serif; font-size:clamp(1rem,1.5vw,1.18rem); line-height:1.8; white-space:pre-wrap; }
+.root :global(.meeting-summary-card ul) { display:grid; gap:.5rem; margin:0; padding:0; list-style:none; }
+.root :global(.meeting-summary-card li) { position:relative; border-left:2px solid color-mix(in srgb,var(--accent) 35%,var(--line)); border-radius:0 .6rem .6rem 0; background:var(--surface-2); padding:.65rem .75rem; color:var(--fg); font-size:.8rem; line-height:1.6; }
+.root :global(.meeting-tasks-panel), .root :global(.meeting-ask-panel) { margin-top:.85rem; }
+.root :global(.meeting-detail-empty) { margin:0; color:var(--muted); font-size:.8rem; }
+.root :global(.meeting-transcript-toolbar) { display:flex; flex-wrap:wrap; align-items:center; gap:.45rem; border:1px solid var(--line); border-radius:1rem; background:var(--surface); padding:.55rem; }
+.root :global(.meeting-transcript-toolbar input) { min-height:2.65rem; border:0; background:transparent; box-shadow:none; }
+.root :global(.meeting-transcript-toolbar .btn) { min-height:2.45rem; gap:.35rem; border-radius:.7rem; padding-inline:.65rem; font-size:.7rem; }
+.root :global(.meeting-transcript-toolbar > span) { padding-inline:.35rem; }
+.root :global(.meeting-ask-shortcuts) { display:flex; flex-wrap:wrap; gap:.4rem; }
+.root :global(.meeting-ask-shortcuts .btn) { min-height:2.4rem; border-radius:99px; font-size:.7rem; }
+.root :global(.meeting-ask-form) { display:flex; gap:.5rem; margin-top:.75rem; }
+.root :global(.meeting-ask-form .input) { min-height:2.8rem; }
+.root :global(.meeting-ask-answer) { margin-top:.85rem; border:1px solid var(--line); border-radius:.9rem; background:var(--surface-2); padding:1rem; color:var(--fg); font-size:.84rem; }
+.root :global(.meeting-detail-footer) { display:flex; flex-wrap:wrap; gap:.35rem; margin-top:1.25rem; border-top:1px solid var(--line); padding-top:.85rem; }
+.root :global(.meeting-detail-footer .btn) { min-height:2.4rem; gap:.35rem; border-radius:.7rem; color:var(--muted); font-size:.7rem; }
+.root :global(.meeting-detail-footer .btn:hover) { color:var(--accent); }
+@media (max-width:700px) {
+  .root :global(.meeting-detail-page) { padding-bottom:2rem; }
+  .root :global(.meeting-date-header) { min-height:4.5rem; gap:.75rem; }
+  .root :global(.meeting-week-strip) { gap:.15rem; }
+  .root :global(.meeting-week-day) { min-height:3.55rem; border-radius:.7rem; }
+  .root :global(.meeting-detail-titlebar) { gap:.5rem; }
+  .root :global(.meeting-detail-title-form h1 button) { font-size:1.65rem; }
+  .root :global(.meeting-detail-title-form h1 button svg) { opacity:1; }
+  .root :global(.meeting-share-button) { width:2.7rem; justify-content:center; overflow:hidden; padding:0; font-size:0; }
+  .root :global(.meeting-summary-grid) { grid-template-columns:1fr; gap:.65rem; }
+  .root :global(.meeting-summary-primary) { grid-column:auto; }
+  .root :global(.meeting-detail-page .meeting-detail-card) { border-radius:.95rem; padding:.95rem; }
+  .root :global(.meeting-audio-panel) { border-radius:1rem; padding:.85rem; }
+  .root :global(.meeting-player-controls) { gap:.3rem; }
+  .root :global(.meeting-play-button) { width:2.55rem; height:2.55rem; }
+  .root :global(.meeting-skip-button) { width:2rem; height:2.2rem; }
+  .root :global(.meeting-player-clock) { gap:.2rem; font-size:.64rem; }
+  .root :global(.meeting-speed-label select) { width:3.3rem; }
+  .root :global(.meeting-transcript-toolbar) { gap:.3rem; }
+  .root :global(.meeting-transcript-toolbar input) { flex-basis:100%; }
+  .root :global(.meeting-ask-form) { flex-direction:column; }
 }

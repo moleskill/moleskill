@@ -15,6 +15,10 @@ export class GroqError extends Error {
   }
 }
 
+export function isGroqAuthError(error: unknown): error is GroqError {
+  return error instanceof GroqError && (error.kind === "no_key" || error.status === 401 || error.status === 403);
+}
+
 type RetryPolicy = { retries: number; retryTimeouts: boolean };
 // A timed-out transcription already burned most of the function's time budget, so it is not retried in-process.
 const LLM_RETRY: RetryPolicy = { retries: 2, retryTimeouts: true };

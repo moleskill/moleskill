@@ -5,6 +5,8 @@ import { AUTH_IP_RULES, type Rule } from "@/lib/rate-window";
 import { tooManyRequests } from "@/lib/http";
 import { attachSession, createSession } from "@/lib/session";
 import { ensurePersonalWorkspace } from "@/lib/workspace";
+import { prisma } from "@/lib/prisma";
+import { asLang } from "@/lib/languages";
 
 export async function readBody(req: Request): Promise<Record<string, unknown>> {
   const body = await req.json().catch(() => null);
@@ -32,6 +34,7 @@ export async function rateGuard(req: Request, bucket: string, email: string, ema
 export async function signedIn(req: Request, user: { id: string; email: string }) {
   await ensurePersonalWorkspace(user);
   const token = await createSession(user.id);
+  const profile = await prisma.user.findUnique({ where: { id: user.id }, select: { lang: true } });
   const native = req.headers.get("x-client") === "native";
-  return attachSession(NextResponse.json(native ? { ok: true, token } : { ok: true }), token);
+  return attachSession(NextResponse.json(native ? { ok: true, token } : { ok: true }), token, asLang(profile?.lang));
 }

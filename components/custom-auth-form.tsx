@@ -3,8 +3,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useSearchParams } from "next/navigation";
 import { Eye, EyeOff } from "lucide-react";
+import type { Lang } from "@/lib/languages";
 
-type Language = "ru" | "en";
+type Language = Lang;
 type Props = { mode: "login" | "register"; lang: Language; termsText: string; termsUrl: string; googleEnabled: boolean };
 type Stage = "credentials" | "verify-signup" | "forgot-email" | "forgot-reset";
 
@@ -74,7 +75,7 @@ async function call(path: string, payload: Record<string, unknown>) {
 
 export function CustomAuthForm({ mode, lang, termsText, termsUrl, googleEnabled }: Props) {
   const searchParams = useSearchParams();
-  const text = copy[lang];
+  const text = copy[lang as "ru" | "en"] ?? copy.en;
   const returnTo = searchParams.get("redirect_url");
   const googleErrorCode = searchParams.get("error");
   const googleError = googleErrorCode && googleErrorCode in text.errors ? text.errors[googleErrorCode as keyof typeof text.errors] : "";

@@ -2,11 +2,12 @@ import { Link } from "@/i18n/navigation";
 import { getT } from "@/lib/i18n";
 import { SiteHeader } from "@/components/site-header";
 import { setRequestLocale } from "next-intl/server";
+import type { Lang } from "@/lib/languages";
 
-export default async function TermsPage({ params }: { params: Promise<{ locale: "ru" | "en" }> }) {
+export default async function TermsPage({ params }: { params: Promise<{ locale: Lang }> }) {
   setRequestLocale((await params).locale);
   const { lang } = await getT();
-  const en = lang === "en";
+  const en = lang !== "ru";
   return (
     <>
       <SiteHeader variant="auth" />

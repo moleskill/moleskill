@@ -10,10 +10,12 @@ function stamp(value: number) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-export function AudioPlayer({ src, durationSec, label, copy, audioRef, waveformEnabled = true }: { src: string; durationSec: number | null; label: string; copy: Copy; audioRef?: RefObject<HTMLAudioElement | null>; waveformEnabled?: boolean }) {
+export function AudioPlayer({ src, meetingId, durationSec, label, copy, audioRef, waveformEnabled = false }: { src: string; meetingId?: string; durationSec: number | null; label: string; copy: Copy; audioRef?: RefObject<HTMLAudioElement | null>; waveformEnabled?: boolean }) {
   const audio = useRef<HTMLAudioElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const [resolvedSrc, setResolvedSrc] = useState(src);
   const [playing, setPlaying] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [current, setCurrent] = useState(0);
   const [actualDuration, setActualDuration] = useState<number | null>(null);
   const [volume, setVolume] = useState(1);
@@ -22,6 +24,8 @@ export function AudioPlayer({ src, durationSec, label, copy, audioRef, waveformE
   const [peaks, setPeaks] = useState<number[]>([]);
   const [failed, setFailed] = useState(false);
   const duration = actualDuration && Number.isFinite(actualDuration) ? actualDuration : durationSec ?? 0;
+
+  useEffect(() => setResolvedSrc(src), [src]);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -53,11 +57,11 @@ export function AudioPlayer({ src, durationSec, label, copy, audioRef, waveformE
 
   useEffect(() => {
     let disposed = false;
-    if (!waveformEnabled) return;
+    if (!waveformEnabled || !resolvedSrc) return;
     const controller = new AbortController();
     void (async () => {
       try {
-        const response = await fetch(src, { signal: controller.signal });
+        const response = await fetch(resolvedSrc, { signal: controller.signal });
         if (!response.ok) throw new Error(`audio_fetch_${response.status}`);
         const declaredLength = Number(response.headers.get("content-length") ?? 0);
         if (declaredLength > 35 * 1024 * 1024) return;
@@ -85,7 +89,7 @@ export function AudioPlayer({ src, durationSec, label, copy, audioRef, waveformE
       }
     })();
     return () => { disposed = true; controller.abort(); };
-  }, [src, waveformEnabled]);
+  }, [resolvedSrc, waveformEnabled]);
 
   useEffect(() => {
     const element = canvas.current;
@@ -109,18 +113,33 @@ export function AudioPlayer({ src, durationSec, label, copy, audioRef, waveformE
   }, [peaks, current, duration]);
 
   const toggle = async () => {
-    if (!audio.current) return;
-    if (audio.current.paused) { try { await audio.current.play(); } catch { setFailed(true); } }
-    else audio.current.pause();
+    const player = audio.current;
+    if (!player) return;
+    if (!resolvedSrc && meetingId) {
+      setLoading(true);
+      try {
+        const response = await fetch(`/api/meetings/${encodeURIComponent(meetingId)}/audio-url`, { cache: "no-store" });
+        const data = await response.json() as { url?: string };
+        if (!response.ok || !data.url) throw new Error("audio_url_unavailable");
+        setResolvedSrc(data.url);
+        player.src = data.url;
+        player.load();
+        await player.play();
+      } catch { setFailed(true); }
+      finally { setLoading(false); }
+      return;
+    }
+    if (player.paused) { try { await player.play(); } catch { setFailed(true); } }
+    else player.pause();
   };
 
   return <div className="custom-audio-player" aria-label={label}>
-    <audio ref={(element) => { audio.current = element; if (audioRef) audioRef.current = element; }} src={src} preload="metadata" onLoadedMetadata={(event) => {
+    <audio ref={(element) => { audio.current = element; if (audioRef) audioRef.current = element; }} src={resolvedSrc || undefined} preload="none" onLoadedMetadata={(event) => {
       const value = event.currentTarget.duration;
       if (Number.isFinite(value) && value > 0) setActualDuration(value);
     }} onTimeUpdate={(event) => setCurrent(event.currentTarget.currentTime)} onPlay={(event) => { setFailed(false); setPlaying(true); window.dispatchEvent(new CustomEvent("moleskill:audio-play", { detail: event.currentTarget })); }} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} onError={() => { setFailed(true); setPlaying(false); }} />
-    <button type="button" className="audio-play-button" aria-label={playing ? copy.pauseAudio : copy.playAudio} title={playing ? copy.pauseAudio : copy.playAudio} onClick={() => void toggle()}>
-      {playing ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h3v14H8zm5 0h3v14h-3z" /></svg> : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.8c0-.8.9-1.3 1.6-.9l11 7.2a1.1 1.1 0 0 1 0 1.8l-11 7.2c-.7.4-1.6-.1-1.6-.9z" /></svg>}
+    <button type="button" className="audio-play-button" aria-label={playing ? copy.pauseAudio : copy.playAudio} title={playing ? copy.pauseAudio : copy.playAudio} aria-busy={loading} disabled={loading} onClick={() => void toggle()}>
+      {loading ? <svg className="audio-loading-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" strokeWidth="3" strokeDasharray="34 16" /></svg> : playing ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h3v14H8zm5 0h3v14h-3z" /></svg> : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.8c0-.8.9-1.3 1.6-.9l11 7.2a1.1 1.1 0 0 1 0 1.8l-11 7.2c-.7.4-1.6-.1-1.6-.9z" /></svg>}
     </button>
     <div className="audio-skip"><button type="button" aria-label={copy.audioSkipBack} title={copy.audioSkipBack} onClick={() => { if (audio.current) audio.current.currentTime = Math.max(0, audio.current.currentTime - 10); }}>−10</button><button type="button" aria-label={copy.audioSkipForward} title={copy.audioSkipForward} onClick={() => { if (audio.current) audio.current.currentTime = Math.min(duration || Infinity, audio.current.currentTime + 10); }}>+10</button></div>
     <div className="audio-timeline">

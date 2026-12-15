@@ -408,7 +408,7 @@ export function TranscriptPlayer({ id, transcript, translatedTranscript: initial
         </button>
         {!editing && (showTranslation
           ? <button type="button" className="text-xs text-muted hover:text-fg" onClick={() => setShowTranslation(false)}>{t.showOriginal}</button>
-          : <button type="button" disabled={translating} className="text-xs text-accent hover:underline disabled:opacity-60" onClick={() => void translate()}>{translating ? t.translating : translatedTranscript ? t.showRu : t.translateRu}</button>)}
+          : <button type="button" disabled={translating} className="text-xs text-accent hover:underline disabled:opacity-60" onClick={() => void translate()}>{translating ? t.translating : translatedTranscript ? t.showRu : t.translatePreferred}</button>)}
         <button type="button" className="text-xs text-muted hover:text-fg" onClick={() => downloadText(`transcript-${id}${showTranslation ? "-ru" : ""}.txt`, displayedTranscript)}>{t.exportTxt}</button>
         {hasTimes && <button type="button" className="text-xs text-muted hover:text-fg" onClick={() => downloadText(`transcript-${id}${showTranslation ? "-ru" : ""}.srt`, toSrt(lines, (code) => `${t.speaker} ${speakerNumber(code)}`), "application/x-subrip")}>{t.exportSrt}</button>}
       </div>

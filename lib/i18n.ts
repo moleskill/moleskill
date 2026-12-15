@@ -6,7 +6,8 @@ type LandingMessages = {
   demoTasks: { t: string; w: string; d: string }[]; steps: { t: string; d: string }[];
   faqTitle: string; faq: { q: string; a: string }[]; footer: string; copy: Record<string, string>;
 };
-type Messages = Record<string, object> & { landing: LandingMessages };
+type ProfileMessages = Record<string, string>;
+type Messages = Record<string, object> & { landing: LandingMessages; profile: ProfileMessages };
 const dictionaries: Record<Lang, () => Promise<Messages>> = {
   ru: () => import("@/messages/ru.json").then((module) => module.default as unknown as Messages),
   en: () => import("@/messages/en.json").then((module) => module.default as unknown as Messages),
@@ -17,5 +18,5 @@ export async function getT() {
   const lang = (await getLocale()) as Lang;
   const messages = await dictionaries[lang]();
   const t = Object.assign({}, ...Object.values(messages).filter((value): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value))) as Record<string, string>;
-  return { lang, t, l: messages.landing };
+  return { lang, t, l: messages.landing, profile: messages.profile };
 }

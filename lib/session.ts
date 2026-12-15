@@ -5,6 +5,7 @@ import type { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { newToken, sha256 } from "@/lib/auth-crypto";
 import { SESSION_COOKIE, SESSION_TTL_SEC } from "@/lib/session-constants";
+import { asLang, asTranslationLanguage, type Lang, type TranslationLanguage } from "@/lib/languages";
 
 export { SESSION_COOKIE };
 
@@ -18,10 +19,11 @@ export async function createSession(userId: string): Promise<string> {
   return token;
 }
 
-export function attachSession<T extends NextResponse>(res: T, token: string): T {
+export function attachSession<T extends NextResponse>(res: T, token: string, lang?: Lang): T {
   res.cookies.set(SESSION_COOKIE, token, {
     httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: SESSION_TTL_SEC,
   });
+  if (lang) res.cookies.set("lang", lang, { secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 60 * 60 * 24 * 365 });
   return res;
 }
 
@@ -37,17 +39,35 @@ export async function readSessionToken(): Promise<string | null> {
   return (await cookies()).get(SESSION_COOKIE)?.value || null;
 }
 
-export type SessionUser = { id: string; email: string; lang: "ru" | "en" };
+export type SessionUser = {
+  id: string;
+  email: string;
+  lang: Lang;
+  firstName: string | null;
+  lastName: string | null;
+  jobTitle: string | null;
+  preferredLanguage: TranslationLanguage;
+  avatarPath: string | null;
+};
 
 export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
   const token = await readSessionToken();
   if (!token) return null;
   const row = await prisma.session.findUnique({
     where: { tokenHash: sha256(token) },
-    select: { expiresAt: true, user: { select: { id: true, email: true, lang: true, emailVerifiedAt: true } } },
+    select: { expiresAt: true, user: { select: { id: true, email: true, lang: true, emailVerifiedAt: true, firstName: true, lastName: true, jobTitle: true, preferredLanguage: true, avatarPath: true } } },
   });
   if (!row || row.expiresAt <= new Date() || !row.user.emailVerifiedAt) return null;
-  return { id: row.user.id, email: row.user.email, lang: row.user.lang === "en" ? "en" : "ru" };
+  return {
+    id: row.user.id,
+    email: row.user.email,
+    lang: asLang(row.user.lang),
+    firstName: row.user.firstName,
+    lastName: row.user.lastName,
+    jobTitle: row.user.jobTitle,
+    preferredLanguage: asTranslationLanguage(row.user.preferredLanguage),
+    avatarPath: row.user.avatarPath,
+  };
 });
 
 export async function destroyCurrentSession() {

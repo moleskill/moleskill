@@ -11,10 +11,8 @@ import { formatDuration } from "@/lib/meeting-detail";
 import { displayTitle } from "@/lib/display-title";
 import { applySpeakerNames } from "@/lib/speaker-text";
 import { FREE_MINUTES, FREE_SECONDS, getQuotaUsedSeconds } from "@/lib/quota";
-import { admin } from "@/lib/supabase/admin";
 import { AudioPlayer } from "@/components/ui/audio-player";
 import { CopyButton, Poll } from "./client";
-import { PageHeader } from "@/components/ui/app-components";
 
 export default async function DashboardHome() {
   const [ctx, { t, lang }, today, timeZone] = await Promise.all([requireContext(), getT(), getToday(), getUserTz()]);
@@ -29,17 +27,11 @@ export default async function DashboardHome() {
     prisma.task.count({ where: { workspaceId: ctx.workspace.id, done: true, updatedAt: { gte: weekStart } } }),
     prisma.task.count({ where: { workspaceId: ctx.workspace.id, done: false, dueDate: { lt: todayStart } } }),
     prisma.task.findMany({ where: { workspaceId: ctx.workspace.id, done: false, OR: [{ dueDate: { gte: todayStart } }, { dueDate: null }] }, orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { updatedAt: "desc" }], take: 5, include: { meeting: { select: { id: true, title: true, recordedAt: true, createdAt: true, speakerNames: true } } } }),
-    prisma.meeting.findMany({ where: { workspaceId: ctx.workspace.id, OR: [{ seriesId: null }, { partNo: 1 }] }, orderBy: { createdAt: "desc" }, take: 3, include: { tasks: { orderBy: [{ done: "asc" }, { dueDate: "asc" }], take: 4 } } }),
+    prisma.meeting.findMany({ where: { workspaceId: ctx.workspace.id, OR: [{ seriesId: null }, { partNo: 1 }] }, orderBy: { createdAt: "desc" }, take: 3, select: { id: true, title: true, summary: true, decisions: true, openQuestions: true, tags: true, status: true, audioDeletedAt: true, recordedAt: true, createdAt: true, durationSec: true, speakerNames: true, tasks: { orderBy: [{ done: "asc" }, { dueDate: "asc" }], take: 4, select: { id: true, title: true, owner: true, dueDate: true, done: true } } } }),
     getQuotaUsedSeconds(ctx.user.id),
     prisma.meeting.findMany({ where: { workspaceId: ctx.workspace.id, createdAt: { gte: weekStart } }, select: { createdAt: true, durationSec: true } }),
     prisma.task.count({ where: { workspaceId: ctx.workspace.id, updatedAt: { gte: weekStart }, done: true } }),
   ] as const);
-  const paths = recentMeetings.filter((m) => !m.audioDeletedAt).map((m) => m.audioPath);
-  const signed = new Map<string, string>();
-  if (paths.length) {
-    try { const { data } = await admin().storage.from("meetings").createSignedUrls(paths, 3600); for (const item of data ?? []) if (item.path && item.signedUrl && !item.error) signed.set(item.path, item.signedUrl); }
-    catch (error) { console.error("[dashboard] Could not sign audio URLs", error); }
-  }
   const quotaRemaining = Math.floor(Math.max(0, FREE_SECONDS - quotaUsedSeconds) / 60);
   const quotaPercent = Math.min(100, quotaUsedSeconds / FREE_SECONDS * 100);
   const days = Array.from({ length: 7 }, (_, i) => { const d = new Date(`${weekStartDate.toISOString().slice(0, 10)}T12:00:00.000Z`); d.setUTCDate(d.getUTCDate() + i); const key = d.toISOString().slice(0, 10); return { key, label: new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" }).format(d), seconds: weekMeetings.filter((m) => dateKeyInTimeZone(m.createdAt, timeZone) === key).reduce((sum, m) => sum + (m.durationSec ?? 0), 0) }; });
@@ -54,7 +46,6 @@ export default async function DashboardHome() {
     meeting.tasks.length ? `${t.homeTasks}\n${meeting.tasks.map((task) => `• ${task.title}${task.owner ? ` · ${task.owner}` : ""}${task.dueDate ? ` · ${formatDate(task.dueDate, locale, "UTC", { day: "numeric", month: "short" })}` : ""}${task.done ? ` · ${t.statusDone}` : ""}`).join("\n")}` : "",
   ].filter(Boolean).join("\n\n");
   return <div className="home-dashboard"><Poll active={recentMeetings.some((meeting) => meeting.status === "PROCESSING")} />
-    <PageHeader title={t.dashWelcomeFallback} subtitle={t.dashWelcomeSubtitle} />
     <section className="home-hero">
       <div className="home-hero-copy"><span className="home-eyebrow"><Sparkles size={15} /> MoleSkill workspace</span><h1>{t.homeTitle}</h1><p>{t.homeSub}</p><Link href="/dashboard/new" className="home-hero-link"><AudioLines size={17} />{t.homeAskCta}<ArrowUpRight size={16} /></Link></div>
       <div className="home-limit-card">
@@ -93,7 +84,7 @@ export default async function DashboardHome() {
           <div className="home-recording-main"><div className="home-recording-heading"><div><span className="home-kicker">{formatDate(date, locale, timeZone, { day: "numeric", month: "short", year: "numeric" })} · {formatTime(date, locale, timeZone)}</span><h3><Link href={`/dashboard/meetings/${meeting.id}`}>{displayTitle(meeting.title, date, lang, timeZone)}</Link></h3></div><span className={`home-status ${meeting.status.toLowerCase()}`}>{meeting.status === "DONE" ? t.statusDone : meeting.status === "ERROR" ? t.statusError : t.statusProcessing}</span></div>
             {meeting.summary ? <><p className="home-recording-summary">{applySpeakerNames(meeting.summary, meeting.speakerNames as Record<string, string> | null, lang)}</p><details className="home-summary-details"><summary>{t.summary}<span>{t.homeExpand}</span></summary><p className="home-full-summary">{applySpeakerNames(meeting.summary, meeting.speakerNames as Record<string, string> | null, lang)}</p></details></> : <p className="home-recording-summary">{t.dashListNoSummary}</p>}
             <div className="home-recording-meta"><span><Clock3 size={14} />{formatDuration(meeting.durationSec) ?? "—"}</span><span className="home-participant-stack" aria-label={t.homeParticipants}>{names.slice(0, 3).map((name, i) => <i key={`${name}-${i}`} title={name}>{name.slice(0, 1).toUpperCase()}</i>)}<small>{names.length ? names.join(", ") : t.homeParticipantsPending}</small></span>{meeting.tags.slice(0, 2).map((tag) => <span className="home-tag" key={tag}>{tag}</span>)}</div>
-            {signed.get(meeting.audioPath) && <AudioPlayer src={signed.get(meeting.audioPath)!} durationSec={meeting.durationSec} label={t.audioPlayback} copy={playerCopy} />}
+            {!meeting.audioDeletedAt && <AudioPlayer src="" meetingId={meeting.id} durationSec={meeting.durationSec} label={t.audioPlayback} copy={playerCopy} waveformEnabled={false} />}
             {!!meeting.decisions.length && <details className="home-summary-details"><summary>{t.homeDecisions} <span>{meeting.decisions.length}</span></summary><ul>{meeting.decisions.map((decision, i) => <li key={`${i}-${decision}`}>{decision}</li>)}</ul></details>}
             {!!meeting.openQuestions.length && <details className="home-summary-details"><summary>{t.mdOpenQuestions} <span>{meeting.openQuestions.length}</span></summary><ul>{meeting.openQuestions.map((question, i) => <li key={`${i}-${question}`}>{question}</li>)}</ul></details>}
             {meeting.tasks.length > 0 && <details className="home-summary-details"><summary>{t.homeTasks} <span>{meeting.tasks.length}</span></summary><ul>{meeting.tasks.map((task) => <li key={task.id}><span>{task.title}</span>{task.owner ? ` · ${task.owner}` : ""}{task.dueDate ? ` · ${formatDate(task.dueDate, locale, "UTC", { day: "numeric", month: "short" })}` : ""}{task.done ? ` · ${t.statusDone}` : ""}</li>)}</ul></details>}

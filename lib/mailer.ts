@@ -1,4 +1,5 @@
 import "server-only";
+import type { Lang } from "@/lib/languages";
 
 export type CodePurpose = "VERIFY_EMAIL" | "RESET_PASSWORD";
 
@@ -15,7 +16,7 @@ const copy = {
   },
 } as const;
 
-export function renderCodeEmail(code: string, purpose: CodePurpose, lang: "ru" | "en") {
+export function renderCodeEmail(code: string, purpose: CodePurpose, lang: Lang) {
   const t = copy[lang], p = t[purpose];
   const html = `<div style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;max-width:440px;margin:0 auto;padding:24px;color:#18181b">
 <p style="font-size:12px;letter-spacing:.14em;color:#71717a;margin:0 0 12px">MOLESKILL</p>
@@ -28,7 +29,7 @@ export function renderCodeEmail(code: string, purpose: CodePurpose, lang: "ru" |
 }
 
 /** Sends through Brevo's transactional API. Without a key it only logs the code, and only outside production. */
-export async function sendCodeEmail(input: { to: string; code: string; purpose: CodePurpose; lang: "ru" | "en" }) {
+export async function sendCodeEmail(input: { to: string; code: string; purpose: CodePurpose; lang: Lang }) {
   const apiKey = process.env.BREVO_API_KEY;
   if (!apiKey) {
     if (process.env.NODE_ENV === "production") throw new Error("BREVO_NOT_CONFIGURED");

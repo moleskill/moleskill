@@ -3,8 +3,9 @@ import { getT } from "@/lib/i18n";
 import { SiteHeader } from "@/components/site-header";
 import { setRequestLocale } from "next-intl/server";
 import styles from "../home.module.css";
+import type { Lang } from "@/lib/languages";
 
-export default async function Pricing({ params }: { params: Promise<{ locale: "ru" | "en" }> }) {
+export default async function Pricing({ params }: { params: Promise<{ locale: Lang }> }) {
   const { locale } = await params;
   setRequestLocale(locale);
   const { l, lang } = await getT();

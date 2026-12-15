@@ -4,9 +4,9 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Fo
 import Link from "next/link";
 import { LiveWave } from "@/components/ui/live-wave";
 import { clock } from "@/lib/transcript";
+import type { Lang } from "@/lib/languages";
 
 type Phase = "idle" | "listening" | "thinking" | "speaking";
-type Lang = "ru" | "en";
 type Source = { meetingId: string; title: string; date: string; displayDate?: string; start: number; end: number; quote: string };
 type TaskItem = { id: string; title: string; owner: string | null; dueLabel: string | null; overdue: boolean };
 type Turn = { id: number; q: string; a: string; sources: Source[]; tasks: TaskItem[]; error?: boolean };

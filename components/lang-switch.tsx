@@ -27,9 +27,6 @@ export function LangSwitch({ lang, label }: { lang: "ru" | "en"; label: string }
       restore.current = null;
       return;
     }
-    const clean = pathname.replace(/^\/(?:ru|en)(?=\/|$)/, "") || "/";
-    if (clean === "/login" || clean === "/register" || clean.startsWith("/invite/")) {
-      startTransition(() => router.refresh());
-    } else startTransition(() => router.replace(`/${next}${clean === "/" ? "" : clean}`, { scroll: false }));
+    startTransition(() => router.refresh());
   }}>{currentLang === "ru" ? "EN" : "RU"}</button>;
 }

@@ -33,6 +33,11 @@ model User {
   termsVersion    String?   @map("terms_version")
   processingSecondsUsed Int @default(0) @map("processing_seconds_used")
   lang            String    @default("ru")
+  firstName       String?   @map("first_name")
+  lastName        String?   @map("last_name")
+  jobTitle        String?   @map("job_title")
+  preferredLanguage String  @default("ru") @map("preferred_language")
+  avatarPath      String?   @map("avatar_path")
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   sessions        Session[]
   @@map("users")
@@ -113,12 +118,29 @@ model Meeting {
   tasks            Task[]
   segments         TranscriptSegment[]
   shares           MeetingShare[]
+  translations     MeetingTranslation[]
 
   @@index([userId, createdAt(sort: Desc)])
   @@index([workspaceId, createdAt(sort: Desc)])
   @@index([workspaceId, seriesId, partNo])
   @@index([status, updatedAt])
   @@map("meetings")
+}
+
+/// Cached viewer-language translations. The source hashes invalidate a translation when meeting text changes.
+model MeetingTranslation {
+  id                    String   @id @default(uuid()) @db.Uuid
+  meetingId             String   @map("meeting_id") @db.Uuid
+  targetLanguage        String   @map("target_language")
+  sourceSummaryHash     String?  @map("source_summary_hash")
+  summary               String?
+  sourceTranscriptHash  String?  @map("source_transcript_hash")
+  transcript            String?
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  meeting               Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  @@unique([meetingId, targetLanguage])
+  @@map("meeting_translations")
 }
 
 model MeetingShare {

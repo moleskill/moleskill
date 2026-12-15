@@ -5,11 +5,12 @@ import { SiteHeader } from "@/components/site-header";
 import { LogoGlyph } from "@/components/logo";
 import { setRequestLocale } from "next-intl/server";
 import styles from "./home.module.css";
+import type { Lang } from "@/lib/languages";
 import { ArrowDown, ArrowDownRight, ArrowRight, AudioLines, Check, ListChecks, Search, UsersRound } from "lucide-react";
 
 const FEATURE_ICONS = [ListChecks, AudioLines, Search, UsersRound];
 
-export default async function Home({ params }: { params: Promise<{ locale: "ru" | "en" }> }) {
+export default async function Home({ params }: { params: Promise<{ locale: Lang }> }) {
   const { locale } = await params;
   setRequestLocale(locale);
   const { l } = await getT();
