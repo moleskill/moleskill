@@ -6,7 +6,7 @@ MoleSkill turns meeting recordings into speaker-labelled transcripts, summaries,
 
 ## Requirements
 
-- Node.js 20.9+ (22 LTS recommended) and pnpm 10+
+- Node.js 24 и npm
 - Supabase project with Postgres and Storage
 - Brevo account (transactional email) and, optionally, a Google OAuth client
 - Deepgram API key for audio transcription
@@ -15,13 +15,12 @@ MoleSkill turns meeting recordings into speaker-labelled transcripts, summaries,
 ## Quick start
 
 ```bash
-corepack enable
-pnpm install
+npm install
 cp .env.example .env
 # Fill DATABASE_URL and DIRECT_URL first; add provider keys when available.
-pnpm exec prisma migrate deploy
-pnpm exec prisma db execute --file supabase/setup.sql
-pnpm dev
+npx prisma migrate deploy
+npx prisma db execute --file supabase/setup.sql
+npm run dev
 ```
 
 `prisma/schema.prisma` is the only source for application tables. `supabase/setup.sql` contains only the private `meetings` Storage bucket and RLS setup. The setup script can be safely rerun. Apply Prisma migrations before the Supabase-specific SQL.
@@ -101,10 +100,10 @@ Public pages use clean URLs without locale segments. The interface is available 
 ## Checks
 
 ```bash
-pnpm typecheck
-pnpm lint
-pnpm test
-pnpm build
+npm run typecheck
+npm run lint
+npm test
+npm run build
 ```
 
 ## Deploy setup
@@ -112,5 +111,5 @@ pnpm build
 1. Add the variables listed above to `.env` locally and to the hosting provider.
 2. Brevo: create an API key and verify the sender address (or domain) you will send from; put them in `BREVO_*`. Without `BREVO_API_KEY`, codes are only printed to the server console, and only outside production.
 3. Optional Google sign-in: create a Web OAuth client and add `https://YOUR_DOMAIN/api/auth/google/callback` (and `http://localhost:3000/api/auth/google/callback` for local work) as an authorized redirect URI.
-4. Run `pnpm exec prisma migrate deploy`, then apply `supabase/setup.sql` (it also enables RLS on the new `sessions` and `auth_codes` tables) using the database connection or Supabase SQL Editor.
+4. Run `npx prisma migrate deploy`, then apply `supabase/setup.sql` (it also enables RLS on the new `sessions` and `auth_codes` tables) using the database connection or Supabase SQL Editor.
 5. Configure `CRON_SECRET` and call `/api/cron/maintenance` periodically if automatic recovery of stale recordings is desired.
