@@ -7,7 +7,7 @@ import { checkRateLimit } from "@/lib/rate-limit";
 import { TRANSLATION_RULES } from "@/lib/rate-window";
 import { tooManyRequests } from "@/lib/http";
 import { chat, isGroqAuthError, parseJsonLoose } from "@/lib/groq";
-import { LANGUAGE_INFO, isLang } from "@/lib/languages";
+import { LANGUAGE_INFO } from "@/lib/languages";
 
 export const maxDuration = 120;
 
@@ -20,22 +20,13 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
 
   const meeting = await prisma.meeting.findFirst({
     where: { id, workspaceId: ctx.workspace.id, status: "DONE" },
-    select: { summary: true, decisions: true, openQuestions: true, language: true },
+    select: { summary: true, decisions: true, openQuestions: true },
   });
   if (!meeting?.summary) return NextResponse.json({ error: "meeting not found" }, { status: 404 });
 
   const targetLanguage = ctx.user.preferredLanguage;
   const source = { summary: meeting.summary, decisions: meeting.decisions, openQuestions: meeting.openQuestions };
-  const detectedLanguage = meeting.language?.toLowerCase().split(/[-_]/)[0];
-  const sourceLanguage = isLang(detectedLanguage) ? detectedLanguage : null;
-  const text = [source.summary, ...source.decisions, ...source.openQuestions].join(" ");
-  const cyrillic = (text.match(/[\u0400-\u04ff]/g) ?? []).length;
-  const latin = (text.match(/[a-z]/gi) ?? []).length;
-  const likelyRussian = cyrillic >= 20 && cyrillic / Math.max(1, cyrillic + latin) > 0.7;
-  if (sourceLanguage === targetLanguage || (!sourceLanguage && targetLanguage === "ru" && likelyRussian)) {
-    return NextResponse.json({ translation: source, cached: true, targetLanguage });
-  }
-  const sourceHash = createHash("sha256").update(`translation-only-v2:${JSON.stringify(source)}`).digest("hex");
+  const sourceHash = createHash("sha256").update(`translation-only-v3:${JSON.stringify(source)}`).digest("hex");
   const uniqueKey = { meetingId_targetLanguage: { meetingId: id, targetLanguage } };
   let cacheAvailable = true;
   let cached: { summary: string | null; sourceSummaryHash: string | null } | null = null;

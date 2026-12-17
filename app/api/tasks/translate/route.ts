@@ -47,20 +47,17 @@ export async function POST(request: Request) {
   }
   const taskIds = [...new Set(body.taskIds)];
   if (taskIds.length !== body.taskIds.length) return NextResponse.json({ error: "invalid_tasks" }, { status: 400 });
-  const tasks = await prisma.task.findMany({ where: { workspaceId: ctx.workspace.id, id: { in: taskIds } }, select: { id: true, title: true, meeting: { select: { language: true } } } });
+  const tasks = await prisma.task.findMany({ where: { workspaceId: ctx.workspace.id, id: { in: taskIds } }, select: { id: true, title: true } });
   if (tasks.length !== taskIds.length) return NextResponse.json({ error: "tasks_not_found" }, { status: 404 });
 
   const totalChars = tasks.reduce((sum, task) => sum + task.title.length, 0);
   if (totalChars > 50_000) return NextResponse.json({ error: "tasks_too_large" }, { status: 413 });
-  const alreadyPreferred = tasks.filter((task) => task.meeting.language?.toLowerCase().split(/[-_]/)[0] === ctx.user.preferredLanguage).map(({ id, title }) => ({ id, title }));
-  const needsTranslation = tasks.filter((task) => task.meeting.language?.toLowerCase().split(/[-_]/)[0] !== ctx.user.preferredLanguage).map(({ id, title }) => ({ id, title }));
-  if (needsTranslation.length) {
-    const limit = await checkRateLimit(ctx.user.id, "translate", TRANSLATION_RULES);
-    if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
-  }
+  const needsTranslation = tasks.map(({ id, title }) => ({ id, title }));
+  const limit = await checkRateLimit(ctx.user.id, "translate", TRANSLATION_RULES);
+  if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
   const batches: SourceTask[][] = [];
   for (let index = 0; index < needsTranslation.length; index += BATCH_SIZE) batches.push(needsTranslation.slice(index, index + BATCH_SIZE));
-  const translated: SourceTask[] = [...alreadyPreferred];
+  const translated: SourceTask[] = [];
   let next = 0;
   try {
     await Promise.all(Array.from({ length: Math.min(3, batches.length) }, async () => {

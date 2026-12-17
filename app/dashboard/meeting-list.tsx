@@ -13,12 +13,13 @@ import type { TaskLabels } from "@/lib/task-labels";
 import { CopyButton, ExportMinutes, RetryButton, TaskItem, TranscriptPlayer, TranslateMinutes } from "./client";
 import { AudioPlayer } from "@/components/ui/audio-player";
 import { TaskTranslationControl } from "@/components/tasks/translation-provider";
+import { usePreferredNotes } from "@/components/meetings/use-preferred-notes";
 
 type MeetingCardData = {
   id: string; seriesId: string | null; title: string; createdAt: string; recordedAt: string | null; updatedAt: string;
   status: "DONE" | "PROCESSING" | "ERROR"; errorCode: string | null; errorMessage: string; processingStage: string | null;
   summary: string | null; decisions: string[]; openQuestions: string[]; tasks: TaskDto[];
-  tags: string[]; favorite: boolean; transcript: string | null; transcriptRu: string | null;
+  tags: string[]; favorite: boolean; transcript: string | null;
   speakerNames: Record<string, string> | null;
   audioUrl: string | null; audioDeleted: boolean; durationSec: number | null;
   canEdit: boolean; canDelete: boolean; uploader: string | null;
@@ -147,8 +148,8 @@ function MeetingActions({ meeting, t, onPatch, onDeleted }: {
   </>;
 }
 
-export function MeetingList({ initialMeetings, t, locale, timeZone, taskLabels, canEditTasks, canCreate = false, hasFilters = false, view = "list", query = "" }: {
-  initialMeetings: MeetingCardData[]; t: Texts; locale: string; timeZone: string; taskLabels: TaskLabels; canEditTasks: boolean; canCreate?: boolean; hasFilters?: boolean; view?: "list" | "grid"; query?: string;
+export function MeetingList({ initialMeetings, t, locale, timeZone, targetLanguage = "en", taskLabels, canEditTasks, canCreate = false, hasFilters = false, view = "list", query = "" }: {
+  initialMeetings: MeetingCardData[]; t: Texts; locale: string; timeZone: string; targetLanguage?: string; taskLabels: TaskLabels; canEditTasks: boolean; canCreate?: boolean; hasFilters?: boolean; view?: "list" | "grid"; query?: string;
 }) {
   const [meetings, setMeetings] = useState(initialMeetings);
   const patchMeeting = (id: string, patch: Partial<MeetingCardData>) => setMeetings((current) => current.map((meeting) => meeting.id === id ? { ...meeting, ...patch } : meeting));
@@ -162,13 +163,13 @@ export function MeetingList({ initialMeetings, t, locale, timeZone, taskLabels, 
   return <>
     <TaskTranslationControl taskIds={taskIds} autoTranslate copy={{ translate: t.translatePreferred, translating: t.translating, showTranslation: t.showRu, showOriginal: t.showOriginal, failed: t.translationFailed, providerAuth: t.translationProviderAuth, retry: t.tryAgain }} />
     <div className="recordings-list" data-view={view}>
-      {meetings.map((meeting, index) => <MeetingCard key={meeting.id} meeting={meeting} featured={index === 0} t={t} locale={locale} timeZone={timeZone} taskLabels={taskLabels} canEditTasks={canEditTasks} query={query} onPatch={(patch) => patchMeeting(meeting.id, patch)} onDeleted={() => removeMeeting(meeting.id)}/>)}
+      {meetings.map((meeting, index) => <MeetingCard key={meeting.id} meeting={meeting} featured={index === 0} t={t} locale={locale} timeZone={timeZone} targetLanguage={targetLanguage} taskLabels={taskLabels} canEditTasks={canEditTasks} query={query} onPatch={(patch) => patchMeeting(meeting.id, patch)} onDeleted={() => removeMeeting(meeting.id)}/>)}
     </div>
   </>;
 }
 
-function MeetingCard({ meeting, featured, t, locale, timeZone, taskLabels, canEditTasks, onPatch, onDeleted, query }: {
-  meeting: MeetingCardData; featured: boolean; t: Texts; locale: string; timeZone: string; taskLabels: TaskLabels; canEditTasks: boolean; query: string;
+function MeetingCard({ meeting, featured, t, locale, timeZone, targetLanguage, taskLabels, canEditTasks, onPatch, onDeleted, query }: {
+  meeting: MeetingCardData; featured: boolean; t: Texts; locale: string; timeZone: string; targetLanguage: string; taskLabels: TaskLabels; canEditTasks: boolean; query: string;
   onPatch: (patch: Partial<MeetingCardData>) => void; onDeleted: () => void;
 }) {
       const display = displayTitle(meeting.title, new Date(meeting.recordedAt ?? meeting.createdAt), locale.toLowerCase().startsWith("ru") ? "ru" : "en", timeZone);
@@ -189,6 +190,7 @@ function MeetingCard({ meeting, featured, t, locale, timeZone, taskLabels, canEd
       const [showAllTasks, setShowAllTasks] = useState(false);
       const [expanded, setExpanded] = useState(featured);
       const [compactPlaying, setCompactPlaying] = useState(false);
+      const preferredNotes = usePreferredNotes(meeting.id, { summary: meeting.summary ?? "", decisions: meeting.decisions, openQuestions: meeting.openQuestions }, expanded && meeting.status === "DONE", meeting.transcript, true, targetLanguage);
       const expandFromCard = (event: React.MouseEvent<HTMLElement>) => {
         if (featured || (event.target instanceof Element && event.target.closest("a,button,input,select,textarea,summary,label"))) return;
         setExpanded((value) => !value);
@@ -219,9 +221,11 @@ function MeetingCard({ meeting, featured, t, locale, timeZone, taskLabels, canEd
 
         {meeting.tags.length > 0 && <div className="meeting-card-tags">{meeting.tags.map((tag) => <span key={tag}>{tag}</span>)}</div>}
         {(meeting.summary || meeting.decisions.length > 0 || meeting.openQuestions.length > 0) && <div className="meeting-notes">
-          {meeting.summary && <MeetingSummary text={meeting.summary} readMore={t.readMore} readLess={t.readLess} query={query} />}
-          {meeting.decisions.length > 0 && <section><h4>{t.keyPoints}</h4><ul>{meeting.decisions.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}</ul></section>}
-          {meeting.openQuestions.length > 0 && <section><h4>{t.mdOpenQuestions}</h4><ul>{meeting.openQuestions.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}</ul></section>}
+          {meeting.summary && <MeetingSummary text={preferredNotes.notes.summary || meeting.summary} readMore={t.readMore} readLess={t.readLess} query={query} />}
+          {preferredNotes.notes.decisions.length > 0 && <section><h4>{t.keyPoints}</h4><ul>{preferredNotes.notes.decisions.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}</ul></section>}
+          {preferredNotes.notes.openQuestions.length > 0 && <section><h4>{t.mdOpenQuestions}</h4><ul>{preferredNotes.notes.openQuestions.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}</ul></section>}
+          {preferredNotes.loading && <span className="sr-only" role="status">{t.translating}</span>}
+          {preferredNotes.error && <button type="button" className="text-xs text-accent hover:underline" onClick={preferredNotes.retry}>{t.tryAgain}</button>}
         </div>}
         {meeting.status === "DONE" && !meeting.summary && !meeting.transcript && <p className="meeting-no-notes">{meeting.errorCode === "NO_SPEECH" ? t.errorNoSpeech : t.mdNoSummary}</p>}
 
@@ -232,7 +236,7 @@ function MeetingCard({ meeting, featured, t, locale, timeZone, taskLabels, canEd
 
         {meeting.transcript ? <details className="meeting-transcript">
           <summary>{t.mdTranscript}<span>{meeting.transcript.trim().split(/\s+/).length} {t.mdWords}</span></summary>
-          <TranscriptPlayer id={meeting.id} transcript={meeting.transcript} translatedTranscript={meeting.transcriptRu} audioUrl={meeting.audioUrl} audioRef={audioRef} showAudio={false} t={t}/>
+          <TranscriptPlayer id={meeting.id} transcript={meeting.transcript} preferredTranscriptTranslation={preferredNotes.transcript} autoTranslate={expanded} audioUrl={meeting.audioUrl} audioRef={audioRef} showAudio={false} t={t}/>
         </details> : meeting.status === "DONE" && meeting.errorCode !== "NO_SPEECH" && <p className="meeting-transcript-missing">{t.transcriptUnavailable}</p>}
 
         {meeting.status === "DONE" && <footer className="meeting-card-footer"><CopyButton text={markdown} label={t.copy} done={t.mdCopied}/><ExportMinutes id={meeting.id} content={markdown} label={t.mdExportMd}/>{noteText.trim() && <TranslateMinutes content={noteText} t={t}/>}</footer>}

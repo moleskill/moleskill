@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Pause, Play, RotateCcw, RotateCw, Star, Pencil, Share2, Trash2, FileText, ListChecks, MessagesSquare, Captions, Languages, LoaderCircle } from "lucide-react";
 import { ConfirmSheet } from "@/components/ui/sheet";
-import { Badge as Chip, IconButton, Modal as Sheet, Tabs } from "@/components/ui/app-components";
+import { IconButton, Modal as Sheet, Tabs } from "@/components/ui/app-components";
 import { useToast } from "@/components/ui/toast";
 import { downloadText, seekAndPlay } from "@/lib/audio-client";
 import { parseTranscript, toSrt, clock } from "@/lib/transcript";
@@ -18,7 +18,7 @@ import type { TaskDto } from "@/lib/task-dto";
 import { TaskTranslationControl } from "@/components/tasks/translation-provider";
 
 type DetailPart = {
-  id: string; title: string; summary: string | null; decisions: string[]; openQuestions: string[]; transcript: string | null; transcriptRu: string | null;
+  id: string; title: string; summary: string | null; decisions: string[]; openQuestions: string[]; transcript: string | null;
   status: "PROCESSING" | "DONE" | "ERROR"; error: string | null; processingStage: string | null; recordedAt: string | null; durationSec: number | null;
   audioDeleted: boolean; speakerNames: Record<string, string> | null; tasks: TaskDto[];
 };
@@ -57,12 +57,13 @@ export function MeetingDetailClient(props: Props) {
   const [editingTranscript, setEditingTranscript] = useState(false);
   const [transcriptDraft, setTranscriptDraft] = useState(active.transcript ?? "");
   const [translated, setTranslated] = useState("");
+  const [transcriptTranslating, setTranscriptTranslating] = useState(false);
+  const [transcriptTranslationError, setTranscriptTranslationError] = useState("");
   const [translatedSummary, setTranslatedSummary] = useState<{ summary: string; decisions: string[]; openQuestions: string[] } | null>(null);
   const [summaryTranslating, setSummaryTranslating] = useState(false);
   const [showTranslatedSummary, setShowTranslatedSummary] = useState(false);
   const [summaryTranslateError, setSummaryTranslateError] = useState("");
   const activeIdRef = useRef(active.id);
-  activeIdRef.current = active.id;
   const [speakerNames, setSpeakerNames] = useState<Record<string, string>>(active.speakerNames ?? {});
   const [speakerNameDraft, setSpeakerNameDraft] = useState<Record<string, string>>(active.speakerNames ?? {});
   const [nameSheetOpen, setNameSheetOpen] = useState(props.autoPromptNames);
@@ -78,7 +79,7 @@ export function MeetingDetailClient(props: Props) {
 
   useEffect(() => {
     const resetTimer = window.setTimeout(() => {
-      setAudioUrl(""); setPlayTime(0); setPlaying(false); setTranslated(""); setTranslatedSummary(null); setShowTranslatedSummary(false); setSummaryTranslateError(""); setSummaryTranslating(false); setEditingTranscript(false);
+      setAudioUrl(""); setPlayTime(0); setPlaying(false); setTranslated(""); setTranscriptTranslating(false); setTranscriptTranslationError(""); setTranslatedSummary(null); setShowTranslatedSummary(false); setSummaryTranslateError(""); setSummaryTranslating(false); setEditingTranscript(false);
       setTranscriptDraft(active.transcript ?? ""); setSpeakerNames(active.speakerNames ?? {}); setSpeakerNameDraft(active.speakerNames ?? {});
     }, 0);
     if (active.audioDeleted) return () => window.clearTimeout(resetTimer);
@@ -152,27 +153,38 @@ export function MeetingDetailClient(props: Props) {
     if (!response.ok) setFavorite(!next);
   }
 
-  async function translateTranscript() {
+  async function translateTranscript(silent = false) {
+    const requestedId = active.id;
+    setTranscriptTranslating(true);
+    setTranscriptTranslationError("");
     try {
-      const response = await fetch(`/api/meetings/${active.id}/translate`, { method: "POST" });
+      const response = await fetch(`/api/meetings/${requestedId}/translate`, { method: "POST" });
       const data = await response.json().catch(() => null) as { transcript?: string; error?: string } | null;
-      if (response.ok && data?.transcript) setTranslated(data.transcript);
-      else toast({ message: data?.error === "translation_provider_auth" ? t.translationProviderAuth : t.mdTranslateFailed });
-    } catch { toast({ message: t.mdTranslateFailed }); }
+      if (!response.ok || !data?.transcript) throw new Error(data?.error ?? "translation_failed");
+      if (activeIdRef.current === requestedId) setTranslated(data.transcript);
+    } catch (error) {
+      if (activeIdRef.current === requestedId) {
+        const message = error instanceof Error && error.message === "translation_provider_auth" ? t.translationProviderAuth : t.mdTranslateFailed;
+        setTranscriptTranslationError(message);
+        if (!silent) toast({ message });
+      }
+    } finally {
+      if (activeIdRef.current === requestedId) setTranscriptTranslating(false);
+    }
   }
 
-  async function translateSummary() {
-    if (showTranslatedSummary) { setShowTranslatedSummary(false); return; }
+  async function translateSummary(force = false) {
+    if (!force && showTranslatedSummary) { setShowTranslatedSummary(false); return; }
     if (translatedSummary) { setShowTranslatedSummary(true); return; }
     const requestedId = active.id;
     setSummaryTranslating(true);
     setSummaryTranslateError("");
     try {
-      const response = await fetch(`/api/meetings/${requestedId}/translate-summary`, { method: "POST" });
-      const data = await response.json().catch(() => null) as { translation?: { summary?: string; decisions?: string[]; openQuestions?: string[] }; error?: string } | null;
-      if (!response.ok || !data?.translation || typeof data.translation.summary !== "string") throw new Error(data?.error ?? "translation_failed");
+      const response = await fetch(`/api/meetings/${requestedId}/translate-view`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ includeTranscript: false }) });
+      const data = await response.json().catch(() => null) as { notes?: { summary?: string; decisions?: string[]; openQuestions?: string[] }; error?: string } | null;
+      if (!response.ok || !data?.notes || typeof data.notes.summary !== "string") throw new Error(data?.error ?? "translation_failed");
       if (activeIdRef.current !== requestedId) return;
-      setTranslatedSummary({ summary: data.translation.summary, decisions: data.translation.decisions ?? [], openQuestions: data.translation.openQuestions ?? [] });
+      setTranslatedSummary({ summary: data.notes.summary, decisions: data.notes.decisions ?? [], openQuestions: data.notes.openQuestions ?? [] });
       setShowTranslatedSummary(true);
     } catch (error) {
       if (activeIdRef.current === requestedId) setSummaryTranslateError(error instanceof Error && error.message === "translation_provider_auth" ? "translation_provider_auth" : "translation_failed");
@@ -180,6 +192,42 @@ export function MeetingDetailClient(props: Props) {
       if (activeIdRef.current === requestedId) setSummaryTranslating(false);
     }
   }
+
+  useEffect(() => {
+    if (active.status !== "DONE" || (!active.transcript && !active.summary && !active.decisions.length && !active.openQuestions.length)) return;
+    const requestedId = active.id;
+    let stopped = false;
+    const timer = window.setTimeout(() => {
+      if (activeIdRef.current !== requestedId || stopped) return;
+      if (active.transcript) setTranscriptTranslating(true);
+      if (active.summary || active.decisions.length || active.openQuestions.length) setSummaryTranslating(true);
+      void fetch(`/api/meetings/${requestedId}/translate-view`, { method: "POST" })
+        .then(async (response) => {
+          const data = await response.json().catch(() => null) as { notes?: { summary?: string; decisions?: string[]; openQuestions?: string[] }; transcript?: string | null; error?: string } | null;
+          if (!response.ok || !data) throw new Error(data?.error ?? "translation_failed");
+          if (stopped || activeIdRef.current !== requestedId) return;
+          if (data.transcript) setTranslated(data.transcript);
+          if (data.notes) {
+            setTranslatedSummary({ summary: data.notes.summary ?? "", decisions: data.notes.decisions ?? [], openQuestions: data.notes.openQuestions ?? [] });
+            setShowTranslatedSummary(true);
+          }
+        })
+        .catch((error: unknown) => {
+          if (!stopped && activeIdRef.current === requestedId) {
+            const auth = error instanceof Error && error.message === "translation_provider_auth";
+            if (active.transcript) setTranscriptTranslationError(auth ? t.translationProviderAuth : t.mdTranslateFailed);
+            if (active.summary || active.decisions.length || active.openQuestions.length) setSummaryTranslateError(auth ? "translation_provider_auth" : "translation_failed");
+          }
+        })
+        .finally(() => {
+          if (!stopped && activeIdRef.current === requestedId) {
+            setTranscriptTranslating(false);
+            setSummaryTranslating(false);
+          }
+        });
+    }, 0);
+    return () => { stopped = true; window.clearTimeout(timer); };
+  }, [active.id, active.status, active.transcript, active.summary, active.decisions.length, active.openQuestions.length, t.translationProviderAuth, t.mdTranslateFailed]);
 
   async function saveTranscript() {
     const response = await fetch(`/api/meetings/${active.id}/transcript`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ transcript: transcriptDraft }) });
@@ -213,27 +261,61 @@ export function MeetingDetailClient(props: Props) {
     return () => window.removeEventListener("keydown", keyboard);
   });
 
-  function exportNotes(format: "md" | "txt") {
+  async function fetchPreferredParts() {
+    const results = await Promise.all(props.parts.map(async (part) => {
+      const response = await fetch(`/api/meetings/${part.id}/translate-view`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ includeTranscript: true }) });
+      const data = await response.json().catch(() => null) as { notes?: { summary?: string; decisions?: string[]; openQuestions?: string[] }; transcript?: string | null; error?: string } | null;
+      if (!response.ok || !data?.notes) throw new Error(data?.error ?? "translation_failed");
+      return { notes: { summary: data.notes.summary ?? "", decisions: data.notes.decisions ?? [], openQuestions: data.notes.openQuestions ?? [] }, transcript: data.transcript ?? part.transcript ?? "" };
+    }));
+    const taskIds = [...new Set(props.parts.flatMap((part) => part.tasks.map((task) => task.id)))];
+    if (!taskIds.length) return { results, taskTitles: {} as Record<string, string> };
+    const response = await fetch("/api/tasks/translate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ taskIds }) });
+    const data = await response.json().catch(() => null) as { translations?: Record<string, string>; error?: string } | null;
+    if (!response.ok || !data?.translations) throw new Error(data?.error ?? "translation_failed");
+    return { results, taskTitles: data.translations };
+  }
+
+  async function exportNotes(format: "md" | "txt") {
+    let preferred: Awaited<ReturnType<typeof fetchPreferredParts>>;
+    try { preferred = await fetchPreferredParts(); }
+    catch { toast({ message: t.mdTranslateFailed }); return; }
     const text = [
       `# ${title}`,
       active.recordedAt ? formatDateTime(new Date(active.recordedAt), props.locale, props.timeZone, true) : "",
       ...props.parts.map((part, index) => {
+        const translatedPart = preferred.results[index]!;
         const notes = [
-          part.summary ? applySpeakerNames(part.summary, part.speakerNames, props.locale) : "",
-          part.decisions.length ? `\n\n${t.mdDecisions}\n${part.decisions.map((item) => `- ${applySpeakerNames(item, part.speakerNames, props.locale)}`).join("\n")}` : "",
-          part.openQuestions.length ? `\n\n${t.mdOpenQuestions}\n${part.openQuestions.map((item) => `- ${applySpeakerNames(item, part.speakerNames, props.locale)}`).join("\n")}` : "",
-          part.tasks.length ? `\n\n${t.mdTasks}\n${part.tasks.map((task) => `- ${applySpeakerNames(task.title, part.speakerNames, props.locale)}${task.owner ? ` — ${applySpeakerNames(task.owner, part.speakerNames, props.locale)}` : ""}`).join("\n")}` : "",
+          translatedPart.notes.summary ? applySpeakerNames(translatedPart.notes.summary, part.speakerNames, props.locale) : "",
+          translatedPart.notes.decisions.length ? `\n\n${t.mdDecisions}\n${translatedPart.notes.decisions.map((item) => `- ${applySpeakerNames(item, part.speakerNames, props.locale)}`).join("\n")}` : "",
+          translatedPart.notes.openQuestions.length ? `\n\n${t.mdOpenQuestions}\n${translatedPart.notes.openQuestions.map((item) => `- ${applySpeakerNames(item, part.speakerNames, props.locale)}`).join("\n")}` : "",
+          part.tasks.length ? `\n\n${t.mdTasks}\n${part.tasks.map((task) => `- ${applySpeakerNames(preferred.taskTitles[task.id] ?? task.title, part.speakerNames, props.locale)}${task.owner ? ` — ${applySpeakerNames(task.owner, part.speakerNames, props.locale)}` : ""}`).join("\n")}` : "",
         ].filter(Boolean).join("");
         return `${props.parts.length > 1 ? `## ${t.mdPart} ${index + 1}\n` : ""}${notes}`;
       }),
-      `\n${t.mdTranscript}\n${props.parts.map((part) => parseTranscript(part.transcript ?? "").map((line) => `${line.speaker ? `${applySpeakerNames(line.speaker, part.speakerNames, props.locale)}: ` : ""}${applySpeakerNames(line.text, part.speakerNames, props.locale)}`).join("\n")).join("\n\n")}`,
+      `\n${t.mdTranscript}\n${props.parts.map((part, index) => parseTranscript(preferred.results[index]!.transcript).map((line) => `${line.speaker ? `${applySpeakerNames(line.speaker, part.speakerNames, props.locale)}: ` : ""}${applySpeakerNames(line.text, part.speakerNames, props.locale)}`).join("\n")).join("\n\n")}`,
     ].filter(Boolean).join("\n\n");
     downloadText(`${title}.${format}`, format === "md" ? text : text.replace(/^#+ /gm, ""), format === "md" ? "text/markdown" : "text/plain");
   }
 
-  function exportSubtitles() {
-    const combined = props.parts.flatMap((part, index) => offsetTranscript(part.transcript ?? "", offsets[index] ?? 0).map((line) => { const name = part.speakerNames?.[line.speaker ?? ""]; return { ...line, speaker: null, text: `${name ? `${name}: ` : line.speaker ? `${t.speaker} ${speakerNumber(line.speaker)}: ` : ""}${applySpeakerNames(line.text, part.speakerNames, props.locale)}` }; }));
+  async function exportSubtitles() {
+    let preferred: Awaited<ReturnType<typeof fetchPreferredParts>>;
+    try { preferred = await fetchPreferredParts(); }
+    catch { toast({ message: t.mdTranslateFailed }); return; }
+    const combined = props.parts.flatMap((part, index) => offsetTranscript(preferred.results[index]!.transcript, offsets[index] ?? 0).map((line) => { const name = part.speakerNames?.[line.speaker ?? ""]; return { ...line, speaker: null, text: `${name ? `${name}: ` : line.speaker ? `${t.speaker} ${speakerNumber(line.speaker)}: ` : ""}${applySpeakerNames(line.text, part.speakerNames, props.locale)}` }; }));
     downloadText(`${title}.srt`, toSrt(combined), "application/x-subrip");
+  }
+
+  async function copyPreferredNotes() {
+    try {
+      const preferred = await fetchPreferredParts();
+      const index = Math.max(0, props.parts.findIndex((part) => part.id === active.id));
+      const part = props.parts[index]!;
+      const notes = preferred.results[index]!.notes;
+      const text = [title, active.recordedAt ? formatDateTime(new Date(active.recordedAt), props.locale, props.timeZone, true) : "", notes.summary, ...notes.decisions, ...notes.openQuestions, ...part.tasks.map((task) => preferred.taskTitles[task.id] ?? task.title)].filter(Boolean).map((value) => applySpeakerNames(value, part.speakerNames, props.locale)).join("\n\n");
+      await navigator.clipboard.writeText(text);
+      toast({ message: t.mdCopied });
+    } catch { toast({ message: t.mdTranslateFailed }); }
   }
 
   async function ask(question = askText) {
@@ -287,7 +369,7 @@ export function MeetingDetailClient(props: Props) {
       <div className="meeting-detail-title-actions">{props.canEdit && <IconButton label={favorite ? t.removeFavorite : t.addFavorite} aria-pressed={favorite} onClick={() => void toggleFavorite()}><Star size={19} fill={favorite ? "currentColor" : "none"} /></IconButton>}{props.canShare && <button type="button" className="meeting-share-button" onClick={() => setShareOpen(true)}><Share2 size={16} />{t.mdShare}</button>}</div>
     </header>
     <div className="meeting-detail-meta">{props.uploaderName && <span>{t.wsUploadedBy.replace("{who}", props.uploaderName)}</span>}{props.parts.length > 1 && <span>{props.parts.length} {t.recPartsLabel} · {formatDuration(totalDuration)}</span>}{active.durationSec != null && props.parts.length === 1 && <span>{formatDuration(active.durationSec)}</span>}{props.speakerCodes.length > 0 && <span>{props.speakerCodes.length} {t.mdSpeakers}</span>}{active.transcript && <span>{active.transcript.trim().split(/\s+/).length.toLocaleString(props.locale)} {t.mdWords}</span>}{props.tags.map((tag) => <span className="meeting-detail-tag" key={tag}>{tag}</span>)}</div>
-    {props.parts.length > 1 && <section className="meeting-parts"><h2>{t.mdChapter}</h2><div>{props.parts.map((part, index) => <button key={part.id} type="button" aria-current={part.id === active.id ? "page" : undefined} className={part.id === active.id ? "is-active" : ""} onClick={() => setActiveId(part.id)}><span>{t.mdPart} {index + 1}</span><small>{formatDuration(part.durationSec) ?? "—"}</small></button>)}</div></section>}
+    {props.parts.length > 1 && <section className="meeting-parts"><h2>{t.mdChapter}</h2><div>{props.parts.map((part, index) => <button key={part.id} type="button" aria-current={part.id === active.id ? "page" : undefined} className={part.id === active.id ? "is-active" : ""} onClick={() => { activeIdRef.current = part.id; setActiveId(part.id); }}><span>{t.mdPart} {index + 1}</span><small>{formatDuration(part.durationSec) ?? "—"}</small></button>)}</div></section>}
     <section className="meeting-audio-panel">
       {active.audioDeleted ? <p role="status" className="meeting-audio-missing">{t.mdNoAudio}</p> : <>
         <div className="meeting-audio-panel-top"><span className="meeting-audio-eyebrow"><span className="meeting-audio-live-dot" />{t.audioPlayback}</span><label className="meeting-follow-toggle"><input type="checkbox" checked={follow} onChange={(event) => setFollow(event.target.checked)} />{t.mdFollow}</label></div>
@@ -300,21 +382,22 @@ export function MeetingDetailClient(props: Props) {
     {active.status === "PROCESSING" && <section className="mt-6 rounded-2xl border border-line bg-surface p-5" aria-busy="true"><ol className="grid grid-cols-4 gap-2 text-center text-xs sm:text-sm">{[t.mdStageUploaded, t.mdStageTranscribing, t.mdStageAnalyzing, t.mdStageDone].map((label, index) => <li key={label} className={`rounded-lg px-2 py-3 ${index <= stageIndex ? "bg-accent-soft text-accent" : "bg-surface-2 text-muted"}`}>{label}</li>)}</ol><div className="mt-5 space-y-3"><span className="block h-4 w-2/3 animate-pulse rounded bg-fg/10"/><span className="block h-4 w-full animate-pulse rounded bg-fg/10"/><span className="block h-4 w-4/5 animate-pulse rounded bg-fg/10"/></div></section>}
     {active.status === "ERROR" && <section className="mt-6 rounded-xl border border-danger/25 bg-danger/[.04] p-4"><p role="alert" className="text-sm text-danger">{t[ERROR_KEYS[props.error ?? ""] ?? "errorProcessing"]}</p>{props.canEdit && <button className="btn btn-primary mt-3 min-h-11" onClick={() => void retry()}>{t.mdRetry}</button>}</section>}
 
-    <Tabs items={[{ id: "summary", label: t.mdSummary }, { id: "transcript", label: t.mdTranscript }, { id: "tasks", label: t.mdTasks }, { id: "ask", label: t.mdAsk }]} active={tab} className="meeting-detail-tabs" onChange={(id) => { if (id === "summary" || id === "transcript" || id === "tasks" || id === "ask") setTab(id); }} />
+    <div className="flex flex-wrap items-center justify-between gap-3"><Tabs items={[{ id: "summary", label: t.mdSummary }, { id: "transcript", label: t.mdTranscript }, { id: "tasks", label: t.mdTasks }, { id: "ask", label: t.mdAsk }]} active={tab} className="meeting-detail-tabs" onChange={(id) => { if (id === "summary" || id === "transcript" || id === "tasks" || id === "ask") setTab(id); }} /><TaskTranslationControl taskIds={active.tasks.map((task) => task.id)} autoTranslate copy={{ translate: t.translatePreferred, translating: t.translating, showTranslation: t.showRu, showOriginal: t.showOriginal, failed: t.translationFailed, providerAuth: t.translationProviderAuth, retry: t.tryAgain }} /></div>
 
     {tab === "summary" && <div className="meeting-summary-grid">
-      <section className="meeting-detail-card meeting-summary-card meeting-summary-primary"><div className="meeting-section-heading"><span><FileText size={17} /></span><h2>{t.mdSummary}</h2><button type="button" className="meeting-translate-action" onClick={() => void translateSummary()} disabled={summaryTranslating || active.status !== "DONE" || !active.summary} aria-busy={summaryTranslating}><span className="meeting-translate-action-icon">{summaryTranslating ? <LoaderCircle size={15} className="meeting-translate-spinner" /> : <Languages size={15} />}</span>{summaryTranslating ? t.translating : showTranslatedSummary ? t.showOriginal : translatedSummary ? t.showRu : t.translatePreferred}</button></div><p>{active.summary ? applySpeakerNames(showTranslatedSummary && translatedSummary ? translatedSummary.summary : active.summary, speakerNames, props.locale) : t.mdNoSummary}</p>{summaryTranslateError && <p className="meeting-translation-error" role="alert">{summaryTranslateError === "translation_provider_auth" ? t.translationProviderAuth : t.translationFailed}{summaryTranslateError !== "translation_provider_auth" && <button type="button" onClick={() => void translateSummary()}>{t.tryAgain}</button>}</p>}</section>
+      <section className="meeting-detail-card meeting-summary-card meeting-summary-primary"><div className="meeting-section-heading"><span><FileText size={17} /></span><h2>{t.mdSummary}</h2><button type="button" className="meeting-translate-action" onClick={() => void translateSummary()} disabled={summaryTranslating || active.status !== "DONE" || (!active.summary && !active.decisions.length && !active.openQuestions.length)} aria-busy={summaryTranslating}><span className="meeting-translate-action-icon">{summaryTranslating ? <LoaderCircle size={15} className="meeting-translate-spinner" /> : <Languages size={15} />}</span>{summaryTranslating ? t.translating : showTranslatedSummary ? t.showOriginal : translatedSummary ? t.showRu : t.translatePreferred}</button></div><p>{active.summary ? applySpeakerNames(showTranslatedSummary && translatedSummary ? translatedSummary.summary : active.summary, speakerNames, props.locale) : t.mdNoSummary}</p>{summaryTranslateError && <p className="meeting-translation-error" role="alert">{summaryTranslateError === "translation_provider_auth" ? t.translationProviderAuth : t.translationFailed}{summaryTranslateError !== "translation_provider_auth" && <button type="button" onClick={() => void translateSummary()}>{t.tryAgain}</button>}</p>}</section>
       {(showTranslatedSummary && translatedSummary ? translatedSummary.decisions : active.decisions).length > 0 && <section className="meeting-detail-card meeting-summary-card"><div className="meeting-section-heading"><span><ListChecks size={17} /></span><h2>{t.mdDecisions}</h2><small>{(showTranslatedSummary && translatedSummary ? translatedSummary.decisions : active.decisions).length}</small></div><ul>{(showTranslatedSummary && translatedSummary ? translatedSummary.decisions : active.decisions).map((item, index) => <li key={index}>{applySpeakerNames(item, speakerNames, props.locale)}</li>)}</ul></section>}
       {(showTranslatedSummary && translatedSummary ? translatedSummary.openQuestions : active.openQuestions).length > 0 && <section className="meeting-detail-card meeting-summary-card"><div className="meeting-section-heading"><span><MessagesSquare size={17} /></span><h2>{t.mdOpenQuestions}</h2><small>{(showTranslatedSummary && translatedSummary ? translatedSummary.openQuestions : active.openQuestions).length}</small></div><ul>{(showTranslatedSummary && translatedSummary ? translatedSummary.openQuestions : active.openQuestions).map((item, index) => <li key={index}>{applySpeakerNames(item, speakerNames, props.locale)}</li>)}</ul></section>}
     </div>}
 
-    {tab === "tasks" && <><TaskTranslationControl taskIds={active.tasks.map((task) => task.id)} autoTranslate copy={{ translate: t.translatePreferred, translating: t.translating, showTranslation: t.showRu, showOriginal: t.showOriginal, failed: t.translationFailed, providerAuth: t.translationProviderAuth, retry: t.tryAgain }} /><section className="meeting-detail-card meeting-tasks-panel"><div className="meeting-section-heading"><span><ListChecks size={17} /></span><h2>{t.mdTasks}</h2><small>{active.tasks.length}</small></div>{active.tasks.length > 0 ? <ul className="divide-y divide-line">{active.tasks.map((task) => <TaskItem key={task.id} id={`task-${task.id}`} task={task} locale={props.locale} labels={props.taskLabels} displayTitle={applySpeakerNames(task.title, speakerNames, props.locale)} displayOwner={task.owner ? applySpeakerNames(task.owner, speakerNames, props.locale) : null} readOnly={!props.canEdit} />)}</ul> : <p className="meeting-detail-empty">{t.noTasks}</p>}</section></>}
+    {tab === "tasks" && <section className="meeting-detail-card meeting-tasks-panel"><div className="meeting-section-heading"><span><ListChecks size={17} /></span><h2>{t.mdTasks}</h2><small>{active.tasks.length}</small></div>{active.tasks.length > 0 ? <ul className="divide-y divide-line">{active.tasks.map((task) => <TaskItem key={task.id} id={`task-${task.id}`} task={task} locale={props.locale} labels={props.taskLabels} displayTitle={applySpeakerNames(task.title, speakerNames, props.locale)} displayOwner={task.owner ? applySpeakerNames(task.owner, speakerNames, props.locale) : null} readOnly={!props.canEdit} />)}</ul> : <p className="meeting-detail-empty">{t.noTasks}</p>}</section>}
 
     {tab === "transcript" && <section className="mt-6">
-      <div className="meeting-transcript-toolbar"><label className="sr-only" htmlFor="transcript-search">{t.mdSearch}</label><input id="transcript-search" className="input min-w-48 flex-1" value={query} onChange={(event) => { setQuery(event.target.value); setMatchIndex(0); }} placeholder={t.mdSearch} /><span className="text-xs tabular-nums text-muted">{query ? searchMatches.length ? t.mdSearchCount.replace("{current}", String(Math.min(matchIndex + 1, searchMatches.length))).replace("{total}", String(searchMatches.length)) : t.mdSearchNone : ""}</span><button className="btn btn-ghost min-h-11" onClick={() => setTranslated("")}>{t.showOriginal}</button><button className="btn btn-ghost min-h-11" onClick={() => void translateTranscript()}><Captions size={16} />{t.mdTranslate}</button>
+      <div className="meeting-transcript-toolbar"><label className="sr-only" htmlFor="transcript-search">{t.mdSearch}</label><input id="transcript-search" className="input min-w-48 flex-1" value={query} onChange={(event) => { setQuery(event.target.value); setMatchIndex(0); }} placeholder={t.mdSearch} /><span className="text-xs tabular-nums text-muted">{query ? searchMatches.length ? t.mdSearchCount.replace("{current}", String(Math.min(matchIndex + 1, searchMatches.length))).replace("{total}", String(searchMatches.length)) : t.mdSearchNone : ""}</span><button className="btn btn-ghost min-h-11" disabled={transcriptTranslating} onClick={() => translated ? setTranslated("") : void translateTranscript()} aria-busy={transcriptTranslating}><Captions size={16} />{transcriptTranslating ? t.translating : translated ? t.showOriginal : t.translatePreferred}</button>
         {props.canEdit && <button className="btn btn-ghost min-h-11" onClick={() => { setTranscriptDraft(active.transcript ?? ""); setEditingTranscript((value) => !value); }}>{editingTranscript ? t.mdCancel : t.mdEdit}</button>}
-        {!editingTranscript && <><button className="btn btn-ghost min-h-11" onClick={() => exportNotes("txt")}>{t.mdExportTxt}</button><button className="btn btn-ghost min-h-11" onClick={exportSubtitles}>{t.mdExportSrt}</button></>}
+        {!editingTranscript && <><button className="btn btn-ghost min-h-11" onClick={() => void exportNotes("txt")}>{t.mdExportTxt}</button><button className="btn btn-ghost min-h-11" onClick={exportSubtitles}>{t.mdExportSrt}</button></>}
       </div>
+      {transcriptTranslationError && <p className="meeting-translation-error" role="alert">{transcriptTranslationError}</p>}
       {editingTranscript ? <div className="mt-4"><textarea className="input min-h-80 w-full font-mono text-sm leading-6" value={transcriptDraft} onChange={(event) => setTranscriptDraft(event.target.value)} /><button className="btn btn-primary mt-3 min-h-11" onClick={() => void saveTranscript()}>{t.mdSave}</button></div> : <>
         {props.speakerCodes.length > 0 && <section className="speaker-guide mt-5" aria-label={t.mdWhoIsWho}>
           <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm font-semibold">{t.mdWhoIsWho}</p><p className="mt-1 text-xs text-muted">{t.mdNameSuggestions}</p></div>{props.canEdit && <button type="button" className="btn btn-ghost min-h-11" onClick={() => { setSpeakerNameDraft(speakerNames); setNameSheetOpen(true); }}>{t.mdEdit}</button>}</div>
@@ -333,7 +416,7 @@ export function MeetingDetailClient(props: Props) {
     {tab === "ask" && <section className="meeting-detail-card meeting-ask-panel"><div className="meeting-section-heading"><span><MessagesSquare size={17} /></span><h2>{t.mdAsk}</h2></div><div className="meeting-ask-shortcuts">{[t.mdHintDecision, t.mdHintOwner, t.mdHintRisk].map((hint) => <button key={hint} className="btn btn-ghost min-h-11" onClick={() => void ask(hint)}>{hint}</button>)}</div><form className="meeting-ask-form" onSubmit={(event) => { event.preventDefault(); void ask(); }}><input className="input min-w-0 flex-1" value={askText} onChange={(event) => setAskText(event.target.value)} placeholder={t.mdAskPlaceholder} maxLength={500} /><button className="btn btn-primary min-h-11" disabled={asking || !askText.trim()}>{asking ? t.mdAskSearching : t.mdAskButton}</button></form>{askAnswer && <article className="meeting-ask-answer"><p className="whitespace-pre-wrap leading-7">{askAnswer}</p>{askSources.map((source, index) => <button key={`${source.start}-${index}`} className="mt-3 block w-full rounded-lg border border-line p-3 text-left hover:bg-surface-2" onClick={() => seek(source.start)}><span className="font-mono text-xs text-accent">{clock(source.start + offset)}–{clock(source.end + offset)}</span><span className="mt-1 block">“{source.quote}”</span><span className="mt-1 block text-xs text-accent">{t.mdAskSources}</span></button>)}</article>}</section>}
 
     <div className="meeting-detail-footer">
-      <button className="btn btn-ghost min-h-11" onClick={() => void navigator.clipboard.writeText([title, active.recordedAt ? formatDateTime(new Date(active.recordedAt), props.locale, props.timeZone, true) : "", active.summary ? applySpeakerNames(active.summary, speakerNames, props.locale) : "", ...active.decisions.map((item) => applySpeakerNames(item, speakerNames, props.locale))].join("\n\n")).then(() => toast({ message: t.mdCopied }))}>{t.mdCopyNotes}</button><button className="btn btn-ghost min-h-11" onClick={() => exportNotes("md")}>{t.mdExportMd}</button><button className="btn btn-ghost min-h-11" onClick={() => exportNotes("txt")}>{t.mdExportTxt}</button><button className="btn btn-ghost min-h-11" onClick={exportSubtitles}>{t.mdExportSrt}</button>{props.canDelete && <button className="btn btn-ghost min-h-11 text-danger" onClick={scheduleDelete}><Trash2 size={16} />{t.mdDelete}</button>}
+      <button className="btn btn-ghost min-h-11" onClick={() => void copyPreferredNotes()}>{t.mdCopyNotes}</button><button className="btn btn-ghost min-h-11" onClick={() => void exportNotes("md")}>{t.mdExportMd}</button><button className="btn btn-ghost min-h-11" onClick={() => void exportNotes("txt")}>{t.mdExportTxt}</button><button className="btn btn-ghost min-h-11" onClick={exportSubtitles}>{t.mdExportSrt}</button>{props.canDelete && <button className="btn btn-ghost min-h-11 text-danger" onClick={scheduleDelete}><Trash2 size={16} />{t.mdDelete}</button>}
     </div>
     <ShareSheet open={shareOpen} onClose={() => setShareOpen(false)} meetingId={id} title={title} t={t} locale={props.locale} timeZone={props.timeZone} />
     <ConfirmSheet open={deleteConfirmOpen} onClose={() => { if (!deleting) setDeleteConfirmOpen(false); }} title={t.mdDelete} closeLabel={t.mdCancel} cancelLabel={t.mdCancel} confirmLabel={deleting ? t.deleting : t.mdDelete} onConfirm={() => void confirmDelete()}>{deleteError || t.deleteConfirm}</ConfirmSheet>
@@ -376,5 +459,9 @@ function ShareSheet({ open, onClose, meetingId, title, t, locale, timeZone }: { 
     const response = await fetch(`/api/meetings/${meetingId}/shares/${shareId}`, { method: "DELETE" });
     if (response.ok) setShares((current) => current.filter((share) => share.id !== shareId));
   }
-  return <Sheet open={open} onClose={onClose} closeLabel={t.mdCancel} title={t.shareTitle.replace("{title}", title)}><label className="block text-sm text-muted">{t.shareExpires}<select className="input mt-1" value={days} onChange={(event) => setDays(Number(event.target.value))}><option value={1}>{t.share24h}</option><option value={7}>{t.share7d}</option><option value={30}>{t.share30d}</option></select></label><label className="mt-4 flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={showTranscript} onChange={(event) => setShowTranscript(event.target.checked)} />{t.shareTranscript}</label><label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={showAudio} onChange={(event) => setShowAudio(event.target.checked)} />{t.shareAudio}</label><button className="btn btn-primary mt-3 min-h-11" disabled={busy} onClick={() => void create()}>{t.shareCreate}</button>{error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}{url && <div className="mt-4 rounded-xl border border-line p-3"><p className="text-xs text-muted">{t.shareCreated}</p><div className="mt-2 flex gap-2"><input className="input min-w-0 flex-1" readOnly value={url} /><button className="btn btn-ghost min-h-11" onClick={() => void navigator.clipboard.writeText(url).then(() => setCopied(true))}>{copied ? t.shareCopied : t.shareCopy}</button></div></div>}<h3 className="mt-6 text-sm font-semibold">{t.shareActive}</h3><ul className="mt-2 space-y-2">{shares.map((share) => <li key={share.id} className="flex items-center justify-between gap-3 rounded-lg border border-line p-3 text-xs"><span>{joinDateParts([formatDate(new Date(share.expiresAt), locale, timeZone, { day: "numeric", month: "short", year: "numeric" }), share.showTranscript ? t.shareTranscript : null, share.showAudio ? t.shareAudio : null])}</span><button className="btn btn-ghost min-h-11" onClick={() => void revoke(share.id)}>{t.shareRevoke}</button></li>)}</ul></Sheet>;
+  async function copyShare() {
+    try { await navigator.clipboard.writeText(url); setCopied(true); window.setTimeout(() => setCopied(false), 1500); }
+    catch { setError(t.shareError); }
+  }
+  return <Sheet open={open} onClose={onClose} closeLabel={t.mdCancel} title={t.shareTitle.replace("{title}", title)}><label className="block text-sm text-muted">{t.shareExpires}<select className="input mt-1" value={days} onChange={(event) => setDays(Number(event.target.value))}><option value={1}>{t.share24h}</option><option value={7}>{t.share7d}</option><option value={30}>{t.share30d}</option></select></label><label className="mt-4 flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={showTranscript} onChange={(event) => setShowTranscript(event.target.checked)} />{t.shareTranscript}</label><label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={showAudio} onChange={(event) => setShowAudio(event.target.checked)} />{t.shareAudio}</label><button className="btn btn-primary mt-3 min-h-11" disabled={busy} onClick={() => void create()}>{t.shareCreate}</button>{error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}{url && <div className="mt-4 rounded-xl border border-line p-3"><p className="text-xs text-muted">{t.shareCreated}</p><div className="mt-2 flex gap-2"><input className="input min-w-0 flex-1" readOnly value={url} /><button className="btn btn-ghost min-h-11" onClick={() => void copyShare()}>{copied ? t.mdCopied : t.shareCopy}</button></div></div>}<h3 className="mt-6 text-sm font-semibold">{t.shareActive}</h3><ul className="mt-2 space-y-2">{shares.map((share) => <li key={share.id} className="flex items-center justify-between gap-3 rounded-lg border border-line p-3 text-xs"><span>{joinDateParts([formatDate(new Date(share.expiresAt), locale, timeZone, { day: "numeric", month: "short", year: "numeric" }), share.showTranscript ? t.shareTranscript : null, share.showAudio ? t.shareAudio : null])}</span><button className="btn btn-ghost min-h-11" onClick={() => void revoke(share.id)}>{t.shareRevoke}</button></li>)}</ul></Sheet>;
 }

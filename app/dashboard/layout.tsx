@@ -1,6 +1,7 @@
 import { Shortcuts } from "@/components/shortcuts";
 import { requireContext } from "@/lib/context";
 import Link from "next/link";
+import Image from "next/image";
 import { redirect } from "next/navigation";
 import { getT } from "@/lib/i18n";
 import { DashNav } from "@/components/dash-nav";
@@ -33,7 +34,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           { href: "/dashboard/assistant", label: t.navAssistant, icon: "assistant" },
           { href: "/dashboard/profile", label: t.navSettings, icon: "settings" },
         ]} />
-        <details className="sidebar-user"><summary aria-label={ctx.user.email}>{ctx.user.avatarPath ? <img className="sidebar-user-avatar" src="/api/profile/avatar" alt="" /> : <span className="sidebar-user-avatar" aria-hidden="true">{(ctx.user.firstName?.[0] ?? ctx.user.email[0] ?? "M").toUpperCase()}</span>}</summary><div className="sidebar-account-menu"><span className="rail-account-email">{ctx.user.email}</span><Link className="rail-account-profile" href="/dashboard/profile">{t.profileMenu}</Link><LogoutButton label={t.logout} /></div></details>
+        <details className="sidebar-user"><summary aria-label={ctx.user.email}>{ctx.user.avatarPath ? <Image className="sidebar-user-avatar" src="/api/profile/avatar" alt="" width={36} height={36} unoptimized /> : <span className="sidebar-user-avatar" aria-hidden="true">{(ctx.user.firstName?.[0] ?? ctx.user.email[0] ?? "M").toUpperCase()}</span>}</summary><div className="sidebar-account-menu"><span className="rail-account-email">{ctx.user.email}</span><Link className="rail-account-profile" href="/dashboard/profile">{t.profileMenu}</Link><LogoutButton label={t.logout} /></div></details>
       </aside>
       <main className="dashboard-content"><TaskTranslationProvider key={`task-translations:${ctx.user.id}:${ctx.workspace.id}:${ctx.user.preferredLanguage}`} storageKey={`task-translations:${ctx.user.id}:${ctx.workspace.id}:${ctx.user.preferredLanguage}`}>{children}</TaskTranslationProvider></main>
     </div>

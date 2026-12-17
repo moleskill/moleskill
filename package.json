@@ -18,6 +18,8 @@
   "dependencies": {
     "@fontsource-variable/literata": "^5.3.0",
     "@fontsource-variable/onest": "^5.3.1",
+    "@hit-ui/illustration-engine": "^0.1.5",
+    "@hit-ui/illustrations": "^0.4.1",
     "@prisma/adapter-pg": "^7.0.0",
     "@prisma/client": "^7.0.0",
     "@supabase/supabase-js": "^2.57.0",

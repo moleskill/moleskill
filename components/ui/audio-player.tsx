@@ -13,7 +13,8 @@ function stamp(value: number) {
 export function AudioPlayer({ src, meetingId, durationSec, label, copy, audioRef, waveformEnabled = false }: { src: string; meetingId?: string; durationSec: number | null; label: string; copy: Copy; audioRef?: RefObject<HTMLAudioElement | null>; waveformEnabled?: boolean }) {
   const audio = useRef<HTMLAudioElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [resolvedSrc, setResolvedSrc] = useState(src);
+  const [resolvedSource, setResolvedSource] = useState({ source: src, url: src });
+  const resolvedSrc = resolvedSource.source === src ? resolvedSource.url : src;
   const [playing, setPlaying] = useState(false);
   const [loading, setLoading] = useState(false);
   const [current, setCurrent] = useState(0);
@@ -24,8 +25,6 @@ export function AudioPlayer({ src, meetingId, durationSec, label, copy, audioRef
   const [peaks, setPeaks] = useState<number[]>([]);
   const [failed, setFailed] = useState(false);
   const duration = actualDuration && Number.isFinite(actualDuration) ? actualDuration : durationSec ?? 0;
-
-  useEffect(() => setResolvedSrc(src), [src]);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -121,7 +120,7 @@ export function AudioPlayer({ src, meetingId, durationSec, label, copy, audioRef
         const response = await fetch(`/api/meetings/${encodeURIComponent(meetingId)}/audio-url`, { cache: "no-store" });
         const data = await response.json() as { url?: string };
         if (!response.ok || !data.url) throw new Error("audio_url_unavailable");
-        setResolvedSrc(data.url);
+        setResolvedSource({ source: src, url: data.url });
         player.src = data.url;
         player.load();
         await player.play();

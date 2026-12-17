@@ -284,7 +284,7 @@ export function MeetingMetaEditor({ id, tags: initialTags, favorite: initialFavo
   return (
     <div className="flex flex-wrap items-center gap-2">
       <button type="button" aria-pressed={favorite} onClick={() => void toggleFavorite()}
-        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors ${favorite ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300" : "border-line text-muted hover:text-fg"}`}>
+        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors ${favorite ? "border-amber-500/40 bg-amber-500/10 text-amber-700" : "border-line text-muted hover:text-fg"}`}>
         <svg width="13" height="13" viewBox="0 0 24 24" fill={favorite ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z" /></svg>
         {t.favorite}
       </button>
@@ -358,14 +358,14 @@ export function TranslateMinutes({ content, t }: { content: string; t: T }) {
   </div>;
 }
 
-export function TranscriptPlayer({ id, transcript, translatedTranscript: initialTranslation, audioUrl, audioRef: externalAudioRef, showAudio = true, t }: { id: string; transcript: string; translatedTranscript?: string | null; audioUrl?: string | null; audioRef?: RefObject<HTMLAudioElement | null>; showAudio?: boolean; t: T }) {
+export function TranscriptPlayer({ id, transcript, preferredTranscriptTranslation, autoTranslate = false, audioUrl, audioRef: externalAudioRef, showAudio = true, t }: { id: string; transcript: string; preferredTranscriptTranslation?: string | null; autoTranslate?: boolean; audioUrl?: string | null; audioRef?: RefObject<HTMLAudioElement | null>; showAudio?: boolean; t: T }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(transcript);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [translationOverride, setTranslationOverride] = useState<{ source: string; value: string } | null>(null);
-  const translatedTranscript = translationOverride?.source === transcript ? translationOverride.value : initialTranslation ?? "";
+  const translatedTranscript = translationOverride?.source === transcript ? translationOverride.value : preferredTranscriptTranslation ?? "";
   const [showTranslation, setShowTranslation] = useState(false);
   const [translating, setTranslating] = useState(false);
   const [translationError, setTranslationError] = useState("");
@@ -374,6 +374,12 @@ export function TranscriptPlayer({ id, transcript, translatedTranscript: initial
   const displayedTranscript = showTranslation && translatedTranscript ? translatedTranscript : transcript;
   const lines = useMemo(() => parseTranscript(displayedTranscript), [displayedTranscript]);
   const hasTimes = lines.some((line) => line.time !== null);
+
+  useEffect(() => {
+    if (!autoTranslate || !translatedTranscript) return;
+    const frame = window.requestAnimationFrame(() => setShowTranslation(true));
+    return () => window.cancelAnimationFrame(frame);
+  }, [autoTranslate, translatedTranscript]);
 
   async function translate() {
     if (translatedTranscript) { setShowTranslation(true); return; }

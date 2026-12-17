@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Languages, LoaderCircle } from "lucide-react";
 
 type Copy = { translate: string; translating: string; showTranslation: string; showOriginal: string; failed: string; providerAuth: string; retry: string };
@@ -27,14 +27,18 @@ export function TaskTranslationProvider({ storageKey, children }: { storageKey: 
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem(storageKey);
-      if (!stored) return;
-      const state = JSON.parse(stored) as { translations?: Record<string, string>; showing?: boolean };
-      if (state.translations && typeof state.translations === "object") setTranslations(state.translations);
-      setShowing(state.showing === true);
-    } catch { /* Ignore outdated or malformed local translation cache. */ }
-    finally { setReady(true); }
+    const frame = window.requestAnimationFrame(() => {
+      try {
+        const stored = localStorage.getItem(storageKey);
+        if (stored) {
+          const state = JSON.parse(stored) as { translations?: Record<string, string>; showing?: boolean };
+          if (state.translations && typeof state.translations === "object") setTranslations(state.translations);
+          setShowing(state.showing === true);
+        }
+      } catch { /* Ignore outdated or malformed local translation cache. */ }
+      finally { setReady(true); }
+    });
+    return () => window.cancelAnimationFrame(frame);
   }, [storageKey]);
 
   function persist(nextTranslations: Record<string, string>, nextShowing: boolean) {
@@ -75,19 +79,19 @@ export function TaskTranslationControl({ taskIds, copy, autoTranslate = false }:
   const [error, setError] = useState("");
   const attempted = useRef("");
   const idsKey = taskIds.join(",");
-  async function runTranslation() {
+  const runTranslation = useCallback(async () => {
     if (pending) return;
     setPending(true);
     setError("");
     try { await translate(taskIds); }
     catch (cause) { setError(cause instanceof Error && cause.message === "translation_provider_auth" ? "provider_auth" : "failed"); }
     finally { setPending(false); }
-  }
+  }, [pending, taskIds, translate]);
   useEffect(() => {
-    if (!autoTranslate || !ready || !taskIds.length || attempted.current === idsKey) return;
+    if (!autoTranslate || !ready || !idsKey || attempted.current === idsKey) return;
     attempted.current = idsKey;
     void runTranslation();
-  }, [autoTranslate, ready, idsKey, taskIds, translate]);
+  }, [autoTranslate, ready, idsKey, runTranslation]);
   async function toggle() {
     if (pending) return;
     setError("");

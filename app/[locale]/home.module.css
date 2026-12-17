@@ -216,29 +216,4 @@
   .root :global(.hero-bottom) { font-size:.42rem; letter-spacing:.06em; }
   .root :global(.visual-caption-right) { right:-.3rem; }
 }
-:global(.dark) .root { --ink:#f1eff9; --muted:#b3aec0; --paper:#151421; --line:#393548; background:var(--paper); color:var(--ink); }
-:global(.dark) .root :global(.site-header) { background:var(--paper); }
-:global(.dark) .root :global(.site-header-inner .logo-mark) { color:#fff; }
-:global(.dark) .root :global(.new-hero) { background:linear-gradient(120deg,#323d25,#293a31 55%,#26353c); }
-:global(.dark) .root :global(.new-hero-copy h1) { color:#f4f0ff; }
-:global(.dark) .root :global(.new-hero-description), :global(.dark) .root :global(.new-trust) { color:#d4d0df; }
-:global(.dark) .root :global(.new-eyebrow) { border-color:#ffffff30; background:#ffffff12; color:#d9d4e7; }
-:global(.dark) .root :global(.new-secondary) { border-color:#ffffff38; background:#ffffff15; color:#f0edfa; }
-:global(.dark) .root :global(.new-free-note) { color:#e0dcf0; }
-:global(.dark) .root :global(.section-intro h2), :global(.dark) .root :global(.pricing-intro h2), :global(.dark) .root :global(.faq-intro h2), :global(.dark) .root :global(.closing-inner h2) { color:#f1eff9; }
-:global(.dark) .root :global(.outcome-card), :global(.dark) .root :global(.new-pricing-card) { border-color:#3a364a; background:#211f2e; }
-:global(.dark) .root :global(.outcome-card-2) { background:#242b20; }
-:global(.dark) .root :global(.outcome-card-3) { background:#29243a; }
-:global(.dark) .root :global(.outcome-card-4) { background:#202d2e; }
-:global(.dark) .root :global(.outcome-card h3), :global(.dark) .root :global(.new-pricing-card h3), :global(.dark) .root :global(.plan-amount) { color:#f1eff9; }
-:global(.dark) .root :global(.outcome-card p), :global(.dark) .root :global(.section-intro > p:last-child), :global(.dark) .root :global(.pricing-intro > p:last-child), :global(.dark) .root :global(.faq-intro > p:last-child) { color:#b3aec0; }
-:global(.dark) .root :global(.visual-orbit) { border-color:#ffffff30; }
-:global(.dark) .root :global(.visual-trail path) { stroke:#c1b2ff; opacity:.65; }
-:global(.dark) .root :global(.visual-caption) { color:#d2ccdf; }
-:global(.dark) .root :global(.new-faq-item summary), :global(.dark) .root :global(.footer-brand) { color:#f1eff9; }
-:global(.dark) .root :global(.new-faq-item > p), :global(.dark) .root :global(.closing-inner > p:not(.section-kicker)) { color:#b3aec0; }
-:global(.dark) .root :global(.closing-section) { background:#242137; }
-:global(.dark) .root :global(.footer-brand > span) { color:#fff; }
-:global(.dark) .root :global(.new-footer) { color:#aaa5b7; }
-:global(.dark) .root :global(.pricing-card.is-free) { background:linear-gradient(150deg,#7055d7,#4e38ae); }
 @media(prefers-reduced-motion:reduce) { .root :global(*), .root :global(*::before), .root :global(*::after) { scroll-behavior:auto!important; transition-duration:.01ms!important; animation-duration:.01ms!important; } }

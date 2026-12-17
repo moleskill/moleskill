@@ -120,10 +120,6 @@
       {
         "t": "Copy and retry",
         "d": "Copy the minutes in one click, and rerun a failed analysis."
-      },
-      {
-        "t": "Light and dark theme",
-        "d": "Follows your system or switches by hand."
       }
     ],
     "faqTitle": "FAQ",
@@ -198,7 +194,6 @@
   },
   "dashboard": {
     "language": "Switch language",
-    "theme": "Toggle theme",
     "logout": "Sign out",
     "openApp": "Open app",
     "navWhy": "Why MoleSkill",

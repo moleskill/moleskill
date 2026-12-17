@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
+import Image from "next/image";
 import { ArrowRight, Check, ImagePlus, Languages, LoaderCircle, UserRound } from "lucide-react";
 import styles from "@/app/onboarding/profile.module.css";
 import { LANGUAGES, LANGUAGE_INFO, type TranslationLanguage } from "@/lib/languages";
@@ -22,16 +23,11 @@ export function ProfileForm({ copy, firstName = "", lastName = "", jobTitle = ""
   const [role, setRole] = useState(jobTitle);
   const [language, setLanguage] = useState<Language>(preferredLanguage);
   const [photo, setPhoto] = useState<File | null>(null);
-  const [preview, setPreview] = useState(avatarPath ? "/api/profile/avatar" : "");
+  const preview = useMemo(() => photo ? URL.createObjectURL(photo) : avatarPath ? "/api/profile/avatar" : "", [photo, avatarPath]);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
 
-  useEffect(() => {
-    if (!photo) return;
-    const url = URL.createObjectURL(photo);
-    setPreview(url);
-    return () => URL.revokeObjectURL(url);
-  }, [photo]);
+  useEffect(() => () => { if (photo) URL.revokeObjectURL(preview); }, [photo, preview]);
 
   function choosePhoto(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
@@ -82,7 +78,7 @@ export function ProfileForm({ copy, firstName = "", lastName = "", jobTitle = ""
     <label className={`${styles.field} ${styles.jobField}`}><span>{copy.jobTitle}</span><input autoComplete="organization-title" maxLength={80} placeholder={copy.jobPlaceholder} required value={role} onChange={(event) => setRole(event.target.value)} /></label>
 
     <div className={styles.profileRow}>
-      <div className={styles.avatarPreview}>{preview ? <img src={preview} alt="" /> : <UserRound size={24} />}</div>
+      <div className={styles.avatarPreview}>{preview ? <Image src={preview} alt="" width={46} height={46} unoptimized /> : <UserRound size={24} />}</div>
       <div className={styles.avatarCopy}><strong>{copy.avatar}</strong><span>{copy.avatarOptional}</span></div>
       <label className={styles.photoButton}><ImagePlus size={16} />{preview ? copy.changePhoto : copy.choosePhoto}<input type="file" accept="image/jpeg,image/png,image/webp" onChange={choosePhoto} /></label>
     </div>

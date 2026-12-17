@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowUpRight, AudioLines, CalendarDays, Check, Clock3, ListTodo, Sparkles, Target } from "lucide-react";
+import { ArrowUpRight, AudioLines, CalendarDays, Check, Clock3, Sparkles } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { requireContext } from "@/lib/context";
 import { getT } from "@/lib/i18n";
@@ -12,8 +12,11 @@ import { displayTitle } from "@/lib/display-title";
 import { applySpeakerNames } from "@/lib/speaker-text";
 import { FREE_MINUTES, FREE_SECONDS, getQuotaUsedSeconds } from "@/lib/quota";
 import { AudioPlayer } from "@/components/ui/audio-player";
-import { CopyButton, Poll } from "./client";
+import { Poll } from "./client";
 import { TaskTranslationControl, TranslatedTaskTitle } from "@/components/tasks/translation-provider";
+import { PreferredMeetingNotes } from "@/components/meetings/preferred-meeting-notes";
+import { IllustrationIcon } from "@/components/illustration-icon";
+import { PreferredMeetingCopyButton } from "@/components/meetings/preferred-meeting-copy-button";
 
 export default async function DashboardHome() {
   const [ctx, { t, lang }, today, timeZone] = await Promise.all([requireContext(), getT(), getToday(), getUserTz()]);
@@ -39,13 +42,6 @@ export default async function DashboardHome() {
   const maxSeconds = Math.max(60, ...days.map((d) => d.seconds));
   const weeklyMinutes = Math.ceil(days.reduce((sum, d) => sum + d.seconds, 0) / 60);
   const playerCopy = { playAudio: t.playAudio, pauseAudio: t.pauseAudio, seekAudio: t.seekAudio, audioVolume: t.audioVolume, audioSpeed: t.audioSpeed, audioUnavailable: t.audioUnavailable, audioSkipBack: t.audioSkipBack, audioSkipForward: t.audioSkipForward };
-  const summaryText = (meeting: (typeof recentMeetings)[number]) => [
-    displayTitle(meeting.title, meeting.recordedAt ?? meeting.createdAt, lang, timeZone),
-    meeting.summary ? `${t.summary}\n${applySpeakerNames(meeting.summary, meeting.speakerNames as Record<string, string> | null, lang)}` : "",
-    meeting.decisions.length ? `${t.homeDecisions}\n${meeting.decisions.map((x) => `• ${x}`).join("\n")}` : "",
-    meeting.openQuestions.length ? `${t.mdOpenQuestions}\n${meeting.openQuestions.map((x) => `• ${x}`).join("\n")}` : "",
-    meeting.tasks.length ? `${t.homeTasks}\n${meeting.tasks.map((task) => `• ${task.title}${task.owner ? ` · ${task.owner}` : ""}${task.dueDate ? ` · ${formatDate(task.dueDate, locale, "UTC", { day: "numeric", month: "short" })}` : ""}${task.done ? ` · ${t.statusDone}` : ""}`).join("\n")}` : "",
-  ].filter(Boolean).join("\n\n");
   return <div className="home-dashboard"><Poll active={recentMeetings.some((meeting) => meeting.status === "PROCESSING")} />
     <section className="home-hero">
       <div className="home-hero-copy"><span className="home-eyebrow"><Sparkles size={15} /> MoleSkill workspace</span><h1>{t.homeTitle}</h1><p>{t.homeSub}</p><Link href="/dashboard/new" className="home-hero-link"><AudioLines size={17} />{t.homeAskCta}<ArrowUpRight size={16} /></Link></div>
@@ -66,10 +62,10 @@ export default async function DashboardHome() {
       <div className="home-orb home-orb-one" /><div className="home-orb home-orb-two" />
     </section>
     <section className="home-stat-grid" aria-label={t.homeStatsTitle}>
-      <Link href="/dashboard/meetings" className="home-stat-card"><span className="home-stat-icon tone-violet"><AudioLines size={19} /></span><span><strong>{meetingCount}</strong><small>{t.navMeetings}</small></span><ArrowUpRight size={17} /></Link>
-      <Link href="/dashboard/tasks?filter=open" className="home-stat-card"><span className="home-stat-icon tone-cyan"><ListTodo size={19} /></span><span><strong>{openTaskCount}</strong><small>{t.homeOpenTasks}</small></span><ArrowUpRight size={17} /></Link>
-      <Link href="/dashboard/tasks?filter=overdue" className="home-stat-card" data-alert={overdueCount > 0 || undefined}><span className="home-stat-icon tone-orange"><Target size={19} /></span><span><strong>{overdueCount}</strong><small>{t.homeOverdue}</small></span><ArrowUpRight size={17} /></Link>
-      <Link href="/dashboard/tasks?filter=done" className="home-stat-card"><span className="home-stat-icon tone-teal"><Check size={19} /></span><span><strong>{doneTaskCount}</strong><small>{t.homeDoneWeek}</small></span><ArrowUpRight size={17} /></Link>
+      <Link href="/dashboard/meetings" className="home-stat-card"><IllustrationIcon slug="collaborate" /><span><strong>{meetingCount}</strong><small>{t.navMeetings}</small></span><ArrowUpRight size={17} /></Link>
+      <Link href="/dashboard/tasks?filter=open" className="home-stat-card"><IllustrationIcon slug="audit-checklist" /><span><strong>{openTaskCount}</strong><small>{t.homeOpenTasks}</small></span><ArrowUpRight size={17} /></Link>
+      <Link href="/dashboard/tasks?filter=overdue" className="home-stat-card" data-alert={overdueCount > 0 || undefined}><IllustrationIcon slug="hourglass" /><span><strong>{overdueCount}</strong><small>{t.homeOverdue}</small></span><ArrowUpRight size={17} /></Link>
+      <Link href="/dashboard/tasks?filter=done" className="home-stat-card"><IllustrationIcon slug="dashboard" /><span><strong>{doneTaskCount}</strong><small>{t.homeDoneWeek}</small></span><ArrowUpRight size={17} /></Link>
     </section>
     <div className="home-content-grid">
       <section className="home-panel home-week-panel"><div className="home-section-heading"><div><span className="home-kicker">{t.homeThisWeek}</span><h2>{t.usageHeading}</h2><p className="home-usage-sub">{t.usageSub}</p></div><Link href="/dashboard/analytics" aria-label={t.homeSeeAnalytics}><ArrowUpRight size={18} /></Link></div>
@@ -84,13 +80,11 @@ export default async function DashboardHome() {
         {recentMeetings.length ? <div className="home-recording-list">{recentMeetings.map((meeting) => { const date = meeting.recordedAt ?? meeting.createdAt; const names = meeting.speakerNames && typeof meeting.speakerNames === "object" && !Array.isArray(meeting.speakerNames) ? Object.values(meeting.speakerNames as Record<string, string>).filter(Boolean) : []; return <article className="home-recording-card" key={meeting.id}>
           <Link href={`/dashboard/meetings/${meeting.id}`} className="home-recording-cover" aria-label={t.homeOpenRecording}><AudioLines size={23} /><span className="cover-wave" /></Link>
           <div className="home-recording-main"><div className="home-recording-heading"><div><span className="home-kicker">{formatDate(date, locale, timeZone, { day: "numeric", month: "short", year: "numeric" })} · {formatTime(date, locale, timeZone)}</span><h3><Link href={`/dashboard/meetings/${meeting.id}`}>{displayTitle(meeting.title, date, lang, timeZone)}</Link></h3></div><span className={`home-status ${meeting.status.toLowerCase()}`}>{meeting.status === "DONE" ? t.statusDone : meeting.status === "ERROR" ? t.statusError : t.statusProcessing}</span></div>
-            {meeting.summary ? <><p className="home-recording-summary">{applySpeakerNames(meeting.summary, meeting.speakerNames as Record<string, string> | null, lang)}</p><details className="home-summary-details"><summary>{t.summary}<span>{t.homeExpand}</span></summary><p className="home-full-summary">{applySpeakerNames(meeting.summary, meeting.speakerNames as Record<string, string> | null, lang)}</p></details></> : <p className="home-recording-summary">{t.dashListNoSummary}</p>}
+            {meeting.summary || meeting.decisions.length || meeting.openQuestions.length ? <PreferredMeetingNotes meetingId={meeting.id} summary={meeting.summary} decisions={meeting.decisions} openQuestions={meeting.openQuestions} speakerNames={meeting.speakerNames as Record<string, string> | null} locale={lang} targetLanguage={ctx.user.preferredLanguage} summaryLabel={t.summary} decisionsLabel={t.homeDecisions} questionsLabel={t.mdOpenQuestions} expandingLabel={t.homeExpand} translatingLabel={t.translating} retryLabel={t.tryAgain} /> : <p className="home-recording-summary">{t.dashListNoSummary}</p>}
             <div className="home-recording-meta"><span><Clock3 size={14} />{formatDuration(meeting.durationSec) ?? "—"}</span><span className="home-participant-stack" aria-label={t.homeParticipants}>{names.slice(0, 3).map((name, i) => <i key={`${name}-${i}`} title={name}>{name.slice(0, 1).toUpperCase()}</i>)}<small>{names.length ? names.join(", ") : t.homeParticipantsPending}</small></span>{meeting.tags.slice(0, 2).map((tag) => <span className="home-tag" key={tag}>{tag}</span>)}</div>
             {!meeting.audioDeletedAt && <AudioPlayer src="" meetingId={meeting.id} durationSec={meeting.durationSec} label={t.audioPlayback} copy={playerCopy} waveformEnabled={false} />}
-            {!!meeting.decisions.length && <details className="home-summary-details"><summary>{t.homeDecisions} <span>{meeting.decisions.length}</span></summary><ul>{meeting.decisions.map((decision, i) => <li key={`${i}-${decision}`}>{decision}</li>)}</ul></details>}
-            {!!meeting.openQuestions.length && <details className="home-summary-details"><summary>{t.mdOpenQuestions} <span>{meeting.openQuestions.length}</span></summary><ul>{meeting.openQuestions.map((question, i) => <li key={`${i}-${question}`}>{question}</li>)}</ul></details>}
             {meeting.tasks.length > 0 && <details className="home-summary-details"><summary>{t.homeTasks} <span>{meeting.tasks.length}</span></summary><ul>{meeting.tasks.map((task) => <li key={task.id}><span><TranslatedTaskTitle id={task.id} title={task.title} /></span>{task.owner ? ` · ${task.owner}` : ""}{task.dueDate ? ` · ${formatDate(task.dueDate, locale, "UTC", { day: "numeric", month: "short" })}` : ""}{task.done ? ` · ${t.statusDone}` : ""}</li>)}</ul></details>}
-            <div className="home-recording-actions"><Link href={`/dashboard/meetings/${meeting.id}`}>{t.homeOpenRecording}<ArrowUpRight size={15} /></Link>{summaryText(meeting) && <CopyButton text={summaryText(meeting)} label={t.copy} done={t.mdCopied} />}</div>
+            <div className="home-recording-actions"><Link href={`/dashboard/meetings/${meeting.id}`}>{t.homeOpenRecording}<ArrowUpRight size={15} /></Link><PreferredMeetingCopyButton meetingId={meeting.id} title={displayTitle(meeting.title, date, lang, timeZone)} tasks={meeting.tasks.map((task) => ({ id: task.id, title: task.title, owner: task.owner, detail: `${task.dueDate ? ` · ${formatDate(task.dueDate, locale, "UTC", { day: "numeric", month: "short" })}` : ""}${task.done ? ` · ${t.statusDone}` : ""}` }))} speakerNames={meeting.speakerNames as Record<string, string> | null} locale={lang} labels={{ summary: t.summary, decisions: t.homeDecisions, questions: t.mdOpenQuestions, tasks: t.homeTasks, copy: t.copy, copied: t.mdCopied, failed: t.translationFailed }} /></div>
           </div>
         </article>; })}</div> : <div className="home-empty"><AudioLines size={24} /><p>{t.dashListEmptyHint}</p><Link href="/dashboard/new">{t.newMeeting}<ArrowUpRight size={15} /></Link></div>}
       </section>

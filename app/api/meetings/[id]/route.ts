@@ -20,7 +20,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     select: {
       id: true, userId: true, title: true, status: true, error: true,
       summary: true, decisions: true, openQuestions: true, tags: true, favorite: true,
-      transcript: true, transcriptRu: true, createdAt: true, updatedAt: true, audioDeletedAt: true, recordedAt: true, durationSec: true, language: true, speakerNames: true, processingStage: true, seriesId: true, partNo: true, partCount: true,
+      transcript: true, createdAt: true, updatedAt: true, audioDeletedAt: true, recordedAt: true, durationSec: true, language: true, speakerNames: true, processingStage: true, seriesId: true, partNo: true, partCount: true,
       audioPath: true,
       tasks: { orderBy: [{ done: "asc" }, { dueDate: "asc" }], select: TASK_SELECT },
     },
